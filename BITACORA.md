@@ -154,3 +154,4 @@
 - Grabación `rayando-el-cda\grabaciones\2026-11-30 23-00-14.mkv` (23:00 a 00:18, ~78 min, programa). Modo manual: se corrió `auto_procesar.ps1` a mano con Python 3.12 primero en el PATH (equivale a una pasada de "Activar La Herramienta"), de 08:16 a 08:28.
 - 6 clips en `rayando_cda.clips` (semana 2026-11-30, `capitulo`=85, pendientes, YouTube no listado, vertical y portada); `capitulos` tiene el 85. Sin errores. Log: `logs_auto\2026-11-30 23-00-14.log`.
 - La tarea `RayandoCDA_AutoProcesar` sigue deshabilitada (el ritmo adaptativo solo cambia su intervalo).
+- Pedido de Seba (mismo día): segmento horizontal de la dinámica de la Copa Libertadores (escenarios para el bombo 2 y sorteos), 51:36 a 1:03:53 de la grabación, 12:17 min, cortado a mano con ffmpeg (loudnorm -14, fundidos): `rayando-el-cda\clips\2026-11-30\especial-libertadores\libertadores-horizontal.mp4`. No se subió a YouTube ni a Supabase.
