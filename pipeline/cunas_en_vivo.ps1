@@ -6,7 +6,7 @@ param([switch]$Prueba)
 $py = "C:\Users\sebap\AppData\Local\Programs\Python\Python312\python.exe"
 Set-Location $PSScriptRoot
 $env:PYTHONIOENCODING = "utf-8"
-$Host.UI.RawUI.WindowTitle = "Cuñas en vivo - Rayando el CDA"
+$Host.UI.RawUI.WindowTitle = "Cunas en vivo - Rayando el CDA"
 if ($Prueba) { & $py en_vivo.py --sin-publicar --intervalo 60 }
 else { & $py en_vivo.py }
 Write-Host ""
