@@ -62,7 +62,7 @@ import publicar
 _CANDIDATO_RE = re.compile(r"^candidato-(\d+)$")
 
 
-def _rangos_ya_cortados(fecha_dir: Path) -> list[tuple[float, float]]:
+def _rangos_ya_cortados(fecha_dir: Path, video: Path | None = None) -> list[tuple[float, float]]:
     """Timestamps (inicio, fin) en segundos de todos los clips ya cortados
     para esta fecha de programa, leídos de metadata.json (manuales o de
     una corrida automática anterior). Carpetas sin metadata.json (de
@@ -77,6 +77,11 @@ def _rangos_ya_cortados(fecha_dir: Path) -> list[tuple[float, float]]:
             inicio = cortar_clip.parse_time(data["timestamp_inicio"])
             fin = cortar_clip.parse_time(data["timestamp_fin"])
         except (KeyError, ValueError, json.JSONDecodeError):
+            continue
+        # Clips de otra grabación del mismo día (p. ej. la previa en vivo): sus tiempos
+        # no son de este video, no deben bloquear nada.
+        fuente = data.get("video_fuente")
+        if video is not None and fuente and Path(fuente).stem != video.stem:
             continue
         rangos.append((inicio, fin))
     return rangos
@@ -189,7 +194,7 @@ def main():
     video_path = cortar_clip.resolve_video(args.video)
     program_date = cortar_clip.program_date_from_name(video_path)
     fecha_dir = config.CLIPS_DIR / program_date
-    rangos_existentes = _rangos_ya_cortados(fecha_dir)
+    rangos_existentes = _rangos_ya_cortados(fecha_dir, video_path)
 
     try:
         capitulo = capitulos.asignar_capitulo(

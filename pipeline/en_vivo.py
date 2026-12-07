@@ -185,6 +185,8 @@ razon: 1-2 frases específicas sobre por qué funciona sola. puntaje: entero de 
 def detectar(segments: list[dict], i0: int, i1: int, dmin: float, dmax: float):
     lista = dm._construir_lista_segmentos(segments, i0, i1)
     system = SYSTEM_VIVO.format(dmin=int(dmin), dmax=int(dmax))
+    if Ctx.previa:
+        system = system.replace("El programa está AL AIRE ahora.", PREVIA_TEXTO)
     msg = (f"Tramo de {segments[i0]['start'] / 60:.1f} a {segments[i1 - 1]['end'] / 60:.1f} minutos del programa "
            f"({i1 - i0} segmentos). Índices del programa completo: elige solo de este tramo.\n\n{lista}")
     crudos = dm._llamar_modelo(system, msg, dm._schema_con_puntaje())
@@ -198,6 +200,7 @@ class Ctx:
     dur = 0.0
     segments: list[dict] = []
     obs: ObsMonitor | None = None
+    previa = False
     clip: tuple[float, float] | None = None
     kbps_subida = 20000
 
@@ -283,7 +286,14 @@ CTA_LINEA1 = "ENTRA A VER EL PROGRAMA EN VIVO"
 CTA_LINEA2 = "youtube.com/@rayandoelcda"
 
 
-def render_cta_png(destino: Path) -> Path:
+# Previa (el equipo se conecta antes del programa y se graba, sin transmitir): todavía no
+# hay link del vivo, así que la banda invita a suscribirse al canal.
+CTA_PREVIA = ("SUSCRÍBETE AL CANAL", "youtube.com/@rayandoelcda")
+
+PREVIA_TEXTO = """Ahora NO es el programa: es la PREVIA, el panel conversando y preparándose unos minutos antes de salir al aire (se graba, no se transmite). Busca una cuña que dé ganas de ver el programa de esta noche: una opinión fuerte, un adelanto de lo que se va a discutir, un remate gracioso."""
+
+
+def render_cta_png(destino: Path, lineas: tuple[str, str] | None = None) -> Path:
     """Banda roja con el llamado a entrar al programa (la API de Instagram no deja
     poner el sticker de enlace, así que el link va escrito en el video)."""
     from PIL import Image, ImageDraw, ImageFont
@@ -294,20 +304,24 @@ def render_cta_png(destino: Path) -> Path:
     d.rounded_rectangle([m, 10, w - m, h - 10], radius=28, fill=(0xE3, 0x06, 0x13, 235))
     f1 = ImageFont.truetype(config.PORTADA_FONT_PATH, 54)
     f2 = ImageFont.truetype(config.PORTADA_FONT_PATH, 40)
+    linea1, linea2 = lineas or (CTA_LINEA1, CTA_LINEA2)
     # punto "en vivo" + línea 1
-    t1w = d.textlength(CTA_LINEA1, font=f1)
+    t1w = d.textlength(linea1, font=f1)
     x1 = (w - t1w - 40) / 2
     d.ellipse([x1, 46, x1 + 26, 72], fill="white")
-    d.text((x1 + 40, 22), CTA_LINEA1, font=f1, fill="white")
-    t2w = d.textlength(CTA_LINEA2, font=f2)
-    d.text(((w - t2w) / 2, 92), CTA_LINEA2, font=f2, fill=(255, 255, 255, 230))
+    d.text((x1 + 40, 22), linea1, font=f1, fill="white")
+    t2w = d.textlength(linea2, font=f2)
+    d.text(((w - t2w) / 2, 92), linea2, font=f2, fill=(255, 255, 255, 230))
     destino.parent.mkdir(parents=True, exist_ok=True)
     img.save(destino)
     return destino
 
 
-def aplicar_cambios(sin_publicar_youtube: bool) -> None:
-    layout_recda.CTA_PNG = render_cta_png(layout_recda.VIVO_DIR / "cta_en_vivo.png")
+def aplicar_cambios(sin_publicar_youtube: bool, previa: bool = False) -> None:
+    if previa:
+        layout_recda.CTA_PNG = render_cta_png(layout_recda.VIVO_DIR / "cta_previa.png", CTA_PREVIA)
+    else:
+        layout_recda.CTA_PNG = render_cta_png(layout_recda.VIVO_DIR / "cta_en_vivo.png")
     cortar_clip.build_vertical = _build_vertical_sin_subtitulos
     layout_recda.TITULO_ALTO = 440
     layout_recda.TITULO_Y = 230  # historias: la parte de arriba la tapa la barra del perfil
@@ -320,6 +334,20 @@ def aplicar_cambios(sin_publicar_youtube: bool) -> None:
 
 
 # ------------------------------------------------------------------ bucle
+def mover_a_descartadas(mkv: Path) -> None:
+    """La previa no es el programa: si queda en grabaciones, el martes se procesaría como tal."""
+    destino_dir = config.RECORDINGS_DIR / "descartadas"
+    for _ in range(12):  # OBS puede tardar unos segundos en soltar el archivo
+        try:
+            destino_dir.mkdir(exist_ok=True)
+            mkv.rename(destino_dir / mkv.name)
+            log(f"Previa movida a {destino_dir} (no se procesa el martes).")
+            return
+        except OSError:
+            time.sleep(5)
+    log(f"OJO: no pude mover {mkv.name} a descartadas. Muévela a mano antes del martes.")
+
+
 def esperar_grabacion(obs: ObsMonitor, inicio: float) -> Path:
     log(f"Esperando que OBS empiece a grabar en {config.RECORDINGS_DIR} ...")
     while True:
@@ -350,7 +378,9 @@ def main():
     ap.add_argument("--hasta", type=float, default=None, help="(simular) segundo donde termina.")
     ap.add_argument("--velocidad", type=float, default=1.0, help="(simular) 8 = 8 veces más rápido.")
     ap.add_argument("--intervalo", type=float, default=150, help="Segundos de grabación por tramo.")
-    ap.add_argument("--max-cunas", type=int, default=4, help="Tope por programa (cuota de YouTube: ~6 subidas al día).")
+    ap.add_argument("--previa", action="store_true",
+                    help="Previa grabada antes del programa: banda «Suscríbete», tope 1 cuña y al final mueve el mkv a descartadas.")
+    ap.add_argument("--max-cunas", type=int, default=None, help="Tope por programa (cuota de YouTube: ~6 subidas al día).")
     ap.add_argument("--umbral", type=int, default=7, help="Puntaje mínimo de la IA (1-10).")
     ap.add_argument("--dur-min", type=float, default=15)
     ap.add_argument("--dur-max", type=float, default=60)
@@ -362,7 +392,10 @@ def main():
     args = ap.parse_args()
 
     bajar_prioridad()
-    aplicar_cambios(args.sin_youtube)
+    Ctx.previa = args.previa
+    if args.max_cunas is None:
+        args.max_cunas = 1 if args.previa else 4
+    aplicar_cambios(args.sin_youtube, args.previa)
     Ctx.kbps_subida = args.kbps
     VIVO_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -393,11 +426,15 @@ def main():
     program_date = cortar_clip.program_date_from_name(mkv)
     fecha_dir = config.CLIPS_DIR / program_date
     hechas = sorted(fecha_dir.glob("vivo-*")) if fecha_dir.exists() else []
-    n_cuna = len(hechas)
+    n_cuna = len(hechas)  # numeración vivo-NN del día (previa incluida)
+    n_otras = 0  # cuñas de otra grabación del día: no cuentan para el tope de esta
     rangos = []
     for h in hechas:
         try:
             md = json.loads((h / "metadata.json").read_text(encoding="utf-8"))
+            if md.get("video_fuente") and Path(md["video_fuente"]).stem != mkv.stem:
+                n_otras += 1
+                continue  # cuña de otra grabación del día (la previa)
             rangos.append((cortar_clip.parse_time(md["timestamp_inicio"]), cortar_clip.parse_time(md["timestamp_fin"])))
         except Exception:  # noqa: BLE001
             pass
@@ -442,7 +479,7 @@ def main():
             log(f"Transcrito hasta {transcrito / 60:.1f} min (+{len(nuevos)} segmentos, {time.time() - reloj:.0f} s).")
 
             # buscar cuña en los últimos minutos (dejando fuera los últimos 15 s, que pueden seguir)
-            if n_cuna < args.max_cunas and Ctx.segments and (transcrito - revisado >= 200 or terminada):
+            if n_cuna - n_otras < args.max_cunas and Ctx.segments and (transcrito - revisado >= 200 or terminada):
                 desde_t = max(revisado - 60, rangos[-1][1] if rangos else 0)
                 hasta_t = transcrito - 15
                 idx = [i for i, s in enumerate(Ctx.segments) if s["start"] >= desde_t and s["end"] <= hasta_t]
@@ -485,6 +522,8 @@ def main():
         if terminada and fin_tramo - transcrito <= 20:
             (trabajo / "escenas.json").write_text(json.dumps(obs.escenas, ensure_ascii=False), encoding="utf-8")
             log(f"La grabación terminó. {n_cuna} cuña(s). El martes se procesa todo como siempre.")
+            if args.previa and not simulando:
+                mover_a_descartadas(mkv)
             break
         time.sleep(5)
 
