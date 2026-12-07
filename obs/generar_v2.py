@@ -67,6 +67,6 @@ for s in d["sources"]:
     s["mixers"] = 1 | (1 << (PISTAS[s["name"]] - 1)) if s["name"] in PISTAS else (1 if s.get("mixers", 0) else 0)
 for k in ("AuxAudioDevice1", "AuxAudioDevice2", "DesktopAudioDevice1", "DesktopAudioDevice2"):
     if k in d:
-        d[k]["mixers"] = 1
+        d[k]["mixers"] = 3 if k == "AuxAudioDevice1" else 1  # Mic/Aux = micrófono de Seba (pistas 1 y 2)
 DEST.write_text(json.dumps(d, ensure_ascii=False, indent=4), encoding="utf-8")
 print("Escrito:", DEST)
