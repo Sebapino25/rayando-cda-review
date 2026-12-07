@@ -305,7 +305,7 @@ def planificar(horizontal: Path, escena: str | None = None, mkv: Path | None = N
 
 
 # ------------------------------------------------------------------ filtro ffmpeg
-def filtro(plan: dict, con_titulo: bool) -> str:
+def filtro(plan: dict, con_titulo: bool, cta_input: int | None = None) -> str:
     """filter_complex hasta [withlogo]. Entradas: [0:v] horizontal 1920x1080, [1:v] logo
     (no se usa: el programa ya trae su logo), [2:v] PNG del título (si con_titulo)."""
     rec = plan["recortes"]
@@ -323,13 +323,21 @@ def filtro(plan: dict, con_titulo: bool) -> str:
         g.append(f"[{base}][t{i}]overlay=0:0:enable='{en}'[o{i}]")
         base = f"o{i}"
     g.append(f"[{base}][bot]vstack,drawbox=x=0:y={TOP_H - 4}:w={OUT_W}:h=8:color={ROJO}:t=fill[st]")
-    if con_titulo:
-        g.append(f"[st][2:v]overlay=0:{TITULO_Y}[withlogo]")
+    if cta_input is not None:  # llamado a entrar al programa (cuñas en vivo)
+        g.append(f"[st][{cta_input}:v]overlay=0:{CTA_Y}[st2]")
+        st = "st2"
     else:
-        g.append("[st]null[withlogo]")
+        st = "st"
+    if con_titulo:
+        g.append(f"[{st}][2:v]overlay=0:{TITULO_Y}[withlogo]")
+    else:
+        g.append(f"[{st}]null[withlogo]")
     return ";".join(g)
 
 
 SUBTITULOS = {"alineacion": 2, "margen_v": PROG_H + 70}
 TITULO_ALTO = 300  # alto de la banda del título sobre el primer plano (en_vivo.py lo agranda)
 TITULO_Y = 40  # en historias se baja, para que no lo tape la barra de Instagram
+CTA_PNG = None  # Path de la banda "entra a ver el programa" (solo cuñas en vivo; la pone en_vivo.py)
+CTA_ALTO = 170
+CTA_Y = TOP_H - CTA_ALTO - 4  # justo sobre la línea roja, fuera de la barra de respuesta de Instagram

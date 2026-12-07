@@ -279,7 +279,35 @@ def avisar_pc(titulo: str, texto: str) -> None:
         pass
 
 
+CTA_LINEA1 = "ENTRA A VER EL PROGRAMA EN VIVO"
+CTA_LINEA2 = "youtube.com/@rayandoelcda"
+
+
+def render_cta_png(destino: Path) -> Path:
+    """Banda roja con el llamado a entrar al programa (la API de Instagram no deja
+    poner el sticker de enlace, así que el link va escrito en el video)."""
+    from PIL import Image, ImageDraw, ImageFont
+    w, h = layout_recda.OUT_W, layout_recda.CTA_ALTO
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    m = 48
+    d.rounded_rectangle([m, 10, w - m, h - 10], radius=28, fill=(0xE3, 0x06, 0x13, 235))
+    f1 = ImageFont.truetype(config.PORTADA_FONT_PATH, 54)
+    f2 = ImageFont.truetype(config.PORTADA_FONT_PATH, 40)
+    # punto "en vivo" + línea 1
+    t1w = d.textlength(CTA_LINEA1, font=f1)
+    x1 = (w - t1w - 40) / 2
+    d.ellipse([x1, 46, x1 + 26, 72], fill="white")
+    d.text((x1 + 40, 22), CTA_LINEA1, font=f1, fill="white")
+    t2w = d.textlength(CTA_LINEA2, font=f2)
+    d.text(((w - t2w) / 2, 92), CTA_LINEA2, font=f2, fill=(255, 255, 255, 230))
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    img.save(destino)
+    return destino
+
+
 def aplicar_cambios(sin_publicar_youtube: bool) -> None:
+    layout_recda.CTA_PNG = render_cta_png(layout_recda.VIVO_DIR / "cta_en_vivo.png")
     cortar_clip.build_vertical = _build_vertical_sin_subtitulos
     layout_recda.TITULO_ALTO = 440
     layout_recda.TITULO_Y = 230  # historias: la parte de arriba la tapa la barra del perfil

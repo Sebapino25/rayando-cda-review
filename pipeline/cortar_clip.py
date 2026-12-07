@@ -389,7 +389,12 @@ def _build_vertical_split(out_dir: Path, titulo_portada: str | None, plan: dict)
             portadas.render_video_titulo_png(png, layout_recda.OUT_W, layout_recda.TITULO_ALTO, titulo_portada, 0)
             cmd += ["-i", str(png)]
             con_titulo = True
-        return layout_recda.filtro(plan, con_titulo), cmd, 3 if con_titulo else 2
+        siguiente = 3 if con_titulo else 2
+        cta_input = None
+        if layout_recda.CTA_PNG:
+            cmd += ["-i", str(layout_recda.CTA_PNG)]
+            cta_input, siguiente = siguiente, siguiente + 1
+        return layout_recda.filtro(plan, con_titulo, cta_input), cmd, siguiente
     layout = layout_split.cargar_layout(config.LAYOUT_SPLIT_JSON)
     layout_split.ajustar_subtitulos(out_dir / "subtitulos.ass", layout)
     cmd = ["ffmpeg", "-y", "-i", "horizontal_original.mp4", "-i", str(config.LOGO_PATH)]

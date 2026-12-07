@@ -1,5 +1,5 @@
 import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts'
-import { descripcionConCapitulo } from './capitulo.ts'
+import { descripcionConCapitulo, descripcionEnVivo } from './capitulo.ts'
 
 Deno.test('sin capítulo la descripción queda tal cual', () => {
   assertEquals(descripcionConCapitulo('Hola  \n', null), 'Hola  \n')
@@ -24,4 +24,12 @@ Deno.test('es idempotente y reemplaza un capítulo anterior', () => {
 
 Deno.test('descripción vacía queda solo con el cierre', () => {
   assertEquals(descripcionConCapitulo('', 81), 'Del capítulo 81 de Rayando el CDA\n#RECDA81')
+})
+
+Deno.test('descripcionEnVivo pone el link arriba una sola vez', () => {
+  const url = 'https://www.youtube.com/@rayandoelcda/live'
+  const una = descripcionEnVivo('Texto\n\nDel capítulo 86 de Rayando el CDA\n#RECDA86', url)
+  assertEquals(una.split('\n')[0], `🔴 Míralo EN VIVO ahora: ${url}`)
+  assertEquals(descripcionEnVivo(una, url), una)
+  assertEquals(descripcionEnVivo('', url), `🔴 Míralo EN VIVO ahora: ${url}`)
 })

@@ -39,6 +39,9 @@ export interface ProgramaPublicacion {
   // Recda pone "Del capítulo N…" + #RECDA<N> en YouTube; SPA todavía no
   // tiene columna capitulo (A1b), así que su descripción queda tal cual.
   usaCapitulo: boolean
+  // Link al programa en vivo: encabeza la descripción de las cuñas en vivo
+  // (modo historia), para que quien vea el Short entre al programa.
+  enVivoUrl?: string
 }
 
 type Env = (nombre: string) => string | undefined
@@ -109,6 +112,7 @@ export function configPrograma(id: ProgramaId, env: Env = (n) => Deno.env.get(n)
     },
     tiktokPermitido: true,
     usaCapitulo: true,
+    enVivoUrl: 'https://www.youtube.com/@rayandoelcda/live',
   }
 }
 
