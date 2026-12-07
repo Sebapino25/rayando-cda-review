@@ -48,7 +48,9 @@ import portadas
 import publicar
 
 VIVO_DIR = config.BASE_DIR / "transcripciones-vivo"
-MARCA_VIVO = "[EN VIVO] "  # la app la usa para mostrar la cuña arriba y con el botón «Publicar historia»
+MARCA_VIVO = "[EN VIVO] "
+MARCA_PREVIA = "[PREVIA] "  # tras MARCA_VIVO: la app manda cta «canal» (link de suscripción)
+# la app la usa para mostrar la cuña arriba y con el botón «Publicar historia»
 LOG: Path | None = None
 
 
@@ -505,7 +507,7 @@ def main():
                         reloj = time.time()
                         try:
                             res = cortar_clip.cortar_y_publicar(
-                                mkv, c.timestamp_inicio, c.timestamp_fin, nombre, razon=MARCA_VIVO + c.razon,
+                                mkv, c.timestamp_inicio, c.timestamp_fin, nombre, razon=MARCA_VIVO + (MARCA_PREVIA if Ctx.previa else "") + c.razon,
                                 publicar_clip=not args.sin_publicar, capitulo=capitulo)
                             rangos.append((c.timestamp_inicio, c.timestamp_fin))
                             log(f"CUÑA {nombre} lista en {time.time() - reloj:.0f} s: {res}")

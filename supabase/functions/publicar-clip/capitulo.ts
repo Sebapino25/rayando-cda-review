@@ -18,10 +18,22 @@ export function descripcionConCapitulo(descripcion: string, capitulo: number | n
   return limpia ? `${limpia}\n\n${cierre}` : cierre
 }
 
-// Cuñas en vivo (modo historia): el link al programa en vivo va en la primera
-// línea, que es la que se ve sin abrir la descripción. Idempotente.
-export function descripcionEnVivo(descripcion: string, url: string): string {
-  const linea = `🔴 Míralo EN VIVO ahora: ${url}`
-  const resto = (descripcion || '').split('\n').filter((l) => !l.startsWith('🔴 Míralo EN VIVO')).join('\n').trim()
+// Cuñas en vivo (modo historia): el link va en la primera línea, que es la que se
+// ve sin abrir la descripción. En el programa, al vivo; en la previa (cta 'canal'),
+// a suscribirse. Idempotente: quita una línea de enlace previa.
+export const EN_VIVO_URL = 'https://www.youtube.com/@rayandoelcda/live'
+export const SUSCRIBIRSE_URL = 'https://www.youtube.com/@rayandoelcda?sub_confirmation=1'
+const PREFIJOS_ENLACE = ['🔴 Míralo EN VIVO', '🔔 Suscríbete al canal']
+
+export function lineaEnlace(cta: string | undefined): string {
+  return cta === 'canal' ? `🔔 Suscríbete al canal: ${SUSCRIBIRSE_URL}` : `🔴 Míralo EN VIVO ahora: ${EN_VIVO_URL}`
+}
+
+export function descripcionEnVivo(descripcion: string, linea: string): string {
+  const resto = (descripcion || '')
+    .split('\n')
+    .filter((l) => !PREFIJOS_ENLACE.some((p) => l.startsWith(p)))
+    .join('\n')
+    .trim()
   return resto ? `${linea}\n\n${resto}` : linea
 }

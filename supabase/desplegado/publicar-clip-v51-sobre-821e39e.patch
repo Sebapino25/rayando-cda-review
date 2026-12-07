@@ -1,26 +1,23 @@
 --- a/publicar-clip/index.ts
 +++ b/publicar-clip/index.ts
-@@ -2,11 +2,12 @@
+@@ -2,8 +2,8 @@
  import { enviarAlerta } from '../_shared/email.ts'
  import { excedeLimite, VENTANA_MINUTOS_PIN, MAX_INTENTOS_PIN } from './pin.ts'
  import { obtenerAccessTokenYoutube, publicarYoutube } from './youtube.ts'
 -import { descripcionConCapitulo } from './capitulo.ts'
 -import { publicarReel } from './instagram.ts'
-+import { descripcionConCapitulo, descripcionEnVivo } from './capitulo.ts'
++import { descripcionConCapitulo, descripcionEnVivo, lineaEnlace } from './capitulo.ts'
 +import { publicarHistoria, publicarReel } from './instagram.ts'
  import { publicarTiktok, obtenerCreatorInfoParaUI, consultarEstadoPublicacion, TikTokPostOpciones } from './tiktok.ts'
  
  const CLAIM_EXPIRA_MINUTOS = 10
-+const EN_VIVO_URL = 'https://www.youtube.com/@rayandoelcda/live'
- 
- // CORS: la función se llama desde el navegador (app React) vía
- // supabase.functions.invoke(), que dispara un preflight OPTIONS porque
-@@ -51,6 +52,8 @@
+@@ -51,6 +51,9 @@
      action?: string
      tiktok?: TikTokClientPayload | null
      publish_id?: string
 +    programa?: string
 +    modo?: string
++    cta?: string
    }
    try {
      body = await req.json()
@@ -44,7 +41,7 @@
 +        modoHistoria
 +          ? descripcionEnVivo(
 +            descripcionConCapitulo(reclamada.youtube_descripcion || '', reclamada.capitulo),
-+            EN_VIVO_URL,
++            lineaEnlace(body.cta),
 +          )
 +          : descripcionConCapitulo(reclamada.youtube_descripcion || '', reclamada.capitulo),
          accessToken,
@@ -67,16 +64,28 @@
          reclamada.portada_url ?? null,
 --- a/publicar-clip/capitulo.ts
 +++ b/publicar-clip/capitulo.ts
-@@ -17,3 +17,11 @@
+@@ -17,3 +17,23 @@
    const cierre = `Del capítulo ${capitulo} de Rayando el CDA\n#RECDA${capitulo}`
    return limpia ? `${limpia}\n\n${cierre}` : cierre
  }
 +
-+// Cuñas en vivo (modo historia): el link al programa en vivo va en la primera
-+// línea, que es la que se ve sin abrir la descripción. Idempotente.
-+export function descripcionEnVivo(descripcion: string, url: string): string {
-+  const linea = `🔴 Míralo EN VIVO ahora: ${url}`
-+  const resto = (descripcion || '').split('\n').filter((l) => !l.startsWith('🔴 Míralo EN VIVO')).join('\n').trim()
++// Cuñas en vivo (modo historia): el link va en la primera línea, que es la que se
++// ve sin abrir la descripción. En el programa, al vivo; en la previa (cta 'canal'),
++// a suscribirse. Idempotente: quita una línea de enlace previa.
++export const EN_VIVO_URL = 'https://www.youtube.com/@rayandoelcda/live'
++export const SUSCRIBIRSE_URL = 'https://www.youtube.com/@rayandoelcda?sub_confirmation=1'
++const PREFIJOS_ENLACE = ['🔴 Míralo EN VIVO', '🔔 Suscríbete al canal']
++
++export function lineaEnlace(cta: string | undefined): string {
++  return cta === 'canal' ? `🔔 Suscríbete al canal: ${SUSCRIBIRSE_URL}` : `🔴 Míralo EN VIVO ahora: ${EN_VIVO_URL}`
++}
++
++export function descripcionEnVivo(descripcion: string, linea: string): string {
++  const resto = (descripcion || '')
++    .split('\n')
++    .filter((l) => !PREFIJOS_ENLACE.some((p) => l.startsWith(p)))
++    .join('\n')
++    .trim()
 +  return resto ? `${linea}\n\n${resto}` : linea
 +}
 --- a/publicar-clip/instagram.ts

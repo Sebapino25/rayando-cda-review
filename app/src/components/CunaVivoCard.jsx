@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Broadcast, CheckCircle, SpinnerGap, X } from '@phosphor-icons/react'
 import ReproductorClip from './ReproductorClip'
-import { MARCA_VIVO } from '../lib/cunaVivo'
+import { MARCA_PREVIA, MARCA_VIVO, esPrevia } from '../lib/cunaVivo'
 
 // Cuñas cortadas durante el programa (pipeline/en_vivo.py). Se publican como
 // historia: YouTube Short público + historia de Instagram, sin copy largo.
@@ -30,14 +30,15 @@ export default function CunaVivoCard({ clip, onPublicarHistoria, onDescartar }) 
   const [publicando, setPublicando] = useState(false)
   const [descartando, setDescartando] = useState(false)
   const [error, setError] = useState('')
-  const razon = (clip.razon ?? '').slice(MARCA_VIVO.length).trim()
+  const previa = esPrevia(clip)
+  const razon = (clip.razon ?? '').slice(MARCA_VIVO.length).trim().replace(MARCA_PREVIA, '').trim()
 
   async function publicar() {
     setPublicando(true)
     setError('')
     try {
       guardarPin(pin)
-      await onPublicarHistoria(clip.id, pin)
+      await onPublicarHistoria(clip.id, pin, previa ? 'canal' : 'vivo')
     } catch (err) {
       setError(err.message || 'No se pudo publicar. Prueba de nuevo.')
       setConfirmando(false)
@@ -61,7 +62,7 @@ export default function CunaVivoCard({ clip, onPublicarHistoria, onDescartar }) 
     <div className="rounded-2xl border-2 border-red-600 bg-card overflow-hidden shadow-sm">
       <div className="flex items-center gap-2 px-4 py-2 bg-red-600 text-white text-sm font-bold uppercase tracking-wide">
         <Broadcast size={18} weight="bold" />
-        En vivo · historia
+        {previa ? 'Previa · historia' : 'En vivo · historia'}
       </div>
 
       {clip.video_url ? (
@@ -87,6 +88,9 @@ export default function CunaVivoCard({ clip, onPublicarHistoria, onDescartar }) 
             Se publica en
           </span>
           YouTube Shorts (pasa a público) e historia de Instagram.
+          <span className="block mt-1 text-muted-foreground">
+            Link en el Short: {previa ? 'suscribirse al canal' : 'transmisión en vivo'}.
+          </span>
           {clip.youtube_titulo && (
             <span className="block mt-1 text-muted-foreground">Título en YouTube: {clip.youtube_titulo}</span>
           )}

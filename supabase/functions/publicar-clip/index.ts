@@ -2,7 +2,7 @@ import { getSupabaseAdmin } from '../_shared/supabaseAdmin.ts'
 import { enviarAlerta } from '../_shared/email.ts'
 import { excedeLimite, VENTANA_MINUTOS_PIN, MAX_INTENTOS_PIN } from './pin.ts'
 import { obtenerAccessTokenYoutube, publicarYoutube } from './youtube.ts'
-import { descripcionConCapitulo, descripcionEnVivo } from './capitulo.ts'
+import { descripcionConCapitulo, descripcionEnVivo, lineaEnlace } from './capitulo.ts'
 import { publicarHistoria, publicarReel } from './instagram.ts'
 import { publicarTiktok, obtenerCreatorInfoParaUI, consultarEstadoPublicacion, TikTokPostOpciones } from './tiktok.ts'
 import { publicarReelFacebook } from './facebook.ts'
@@ -55,6 +55,7 @@ Deno.serve(async (req: Request) => {
     publish_id?: string
     programa?: string
     modo?: string
+    cta?: string
   }
   try {
     body = await req.json()
@@ -294,7 +295,7 @@ Deno.serve(async (req: Request) => {
         ? descripcionConCapitulo(reclamada.youtube_descripcion || '', reclamada.capitulo)
         : reclamada.youtube_descripcion || ''
       if (modoHistoria && programa.enVivoUrl) {
-        descripcion = descripcionEnVivo(descripcion, programa.enVivoUrl)
+        descripcion = descripcionEnVivo(descripcion, lineaEnlace(body.cta))
       }
       await publicarYoutube(
         reclamada.youtube_video_id,

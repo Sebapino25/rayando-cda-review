@@ -370,7 +370,7 @@ function App() {
   }
 
   // Cuña en vivo: aprobar y publicar como historia en un solo toque.
-  async function handlePublicarHistoria(id, pin) {
+  async function handlePublicarHistoria(id, pin, cta) {
     const { error: updateError } = await supabase
       .from('clips')
       .update({ estado: 'aprobado', revisado_por: reviewer, revisado_en: new Date().toISOString() })
@@ -378,7 +378,7 @@ function App() {
       .eq('publicado', false)
     if (updateError) throw updateError
     const { error: invokeError } = await supabase.functions.invoke(PROGRAMA.funcionPublicar, {
-      body: { clip_id: id, pin, modo: 'historia', programa: PROGRAMA.id },
+      body: { clip_id: id, pin, modo: 'historia', cta, programa: PROGRAMA.id },
     })
     if (invokeError) {
       let mensaje = invokeError.message

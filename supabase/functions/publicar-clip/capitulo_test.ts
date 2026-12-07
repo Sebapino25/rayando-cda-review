@@ -1,5 +1,5 @@
 import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts'
-import { descripcionConCapitulo, descripcionEnVivo } from './capitulo.ts'
+import { descripcionConCapitulo, descripcionEnVivo, lineaEnlace } from './capitulo.ts'
 
 Deno.test('sin capítulo la descripción queda tal cual', () => {
   assertEquals(descripcionConCapitulo('Hola  \n', null), 'Hola  \n')
@@ -26,10 +26,13 @@ Deno.test('descripción vacía queda solo con el cierre', () => {
   assertEquals(descripcionConCapitulo('', 81), 'Del capítulo 81 de Rayando el CDA\n#RECDA81')
 })
 
-Deno.test('descripcionEnVivo pone el link arriba una sola vez', () => {
-  const url = 'https://www.youtube.com/@rayandoelcda/live'
-  const una = descripcionEnVivo('Texto\n\nDel capítulo 86 de Rayando el CDA\n#RECDA86', url)
-  assertEquals(una.split('\n')[0], `🔴 Míralo EN VIVO ahora: ${url}`)
-  assertEquals(descripcionEnVivo(una, url), una)
-  assertEquals(descripcionEnVivo('', url), `🔴 Míralo EN VIVO ahora: ${url}`)
+Deno.test('descripcionEnVivo pone el link arriba una sola vez y cambia vivo por canal', () => {
+  const vivo = lineaEnlace(undefined)
+  const una = descripcionEnVivo('Texto\n\nDel capítulo 86 de Rayando el CDA\n#RECDA86', vivo)
+  assertEquals(una.split('\n')[0], '🔴 Míralo EN VIVO ahora: https://www.youtube.com/@rayandoelcda/live')
+  assertEquals(descripcionEnVivo(una, vivo), una)
+  const canal = descripcionEnVivo(una, lineaEnlace('canal'))
+  assertEquals(canal.split('\n')[0], '🔔 Suscríbete al canal: https://www.youtube.com/@rayandoelcda?sub_confirmation=1')
+  assertEquals(canal.includes('/live'), false)
+  assertEquals(descripcionEnVivo('', vivo), vivo)
 })
