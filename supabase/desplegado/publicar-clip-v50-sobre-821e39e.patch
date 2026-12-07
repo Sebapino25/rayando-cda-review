@@ -1,0 +1,121 @@
+--- a/publicar-clip/index.ts
++++ b/publicar-clip/index.ts
+@@ -2,11 +2,12 @@
+ import { enviarAlerta } from '../_shared/email.ts'
+ import { excedeLimite, VENTANA_MINUTOS_PIN, MAX_INTENTOS_PIN } from './pin.ts'
+ import { obtenerAccessTokenYoutube, publicarYoutube } from './youtube.ts'
+-import { descripcionConCapitulo } from './capitulo.ts'
+-import { publicarReel } from './instagram.ts'
++import { descripcionConCapitulo, descripcionEnVivo } from './capitulo.ts'
++import { publicarHistoria, publicarReel } from './instagram.ts'
+ import { publicarTiktok, obtenerCreatorInfoParaUI, consultarEstadoPublicacion, TikTokPostOpciones } from './tiktok.ts'
+ 
+ const CLAIM_EXPIRA_MINUTOS = 10
++const EN_VIVO_URL = 'https://www.youtube.com/@rayandoelcda/live'
+ 
+ // CORS: la función se llama desde el navegador (app React) vía
+ // supabase.functions.invoke(), que dispara un preflight OPTIONS porque
+@@ -51,6 +52,8 @@
+     action?: string
+     tiktok?: TikTokClientPayload | null
+     publish_id?: string
++    programa?: string
++    modo?: string
+   }
+   try {
+     body = await req.json()
+@@ -245,7 +248,10 @@
+ 
+   const publicarYoutubeFlag = Deno.env.get('PUBLICAR_YOUTUBE') === 'true'
+   const publicarInstagramFlag = Deno.env.get('PUBLICAR_INSTAGRAM') === 'true'
+-  const publicarTiktokFlag = Deno.env.get('PUBLICAR_TIKTOK') === 'true'
++  // modo 'historia' (cuñas en vivo): YouTube pasa a público como Short con el
++  // link al programa en vivo arriba, y en Instagram va como historia, no Reel.
++  const modoHistoria = body.modo === 'historia'
++  const publicarTiktokFlag = Deno.env.get('PUBLICAR_TIKTOK') === 'true' && !modoHistoria
+ 
+   const errores: string[] = []
+   const actualizacion: Record<string, unknown> = {}
+@@ -260,7 +266,12 @@
+       await publicarYoutube(
+         reclamada.youtube_video_id,
+         reclamada.youtube_titulo || reclamada.titulo || '',
+-        descripcionConCapitulo(reclamada.youtube_descripcion || '', reclamada.capitulo),
++        modoHistoria
++          ? descripcionEnVivo(
++            descripcionConCapitulo(reclamada.youtube_descripcion || '', reclamada.capitulo),
++            EN_VIVO_URL,
++          )
++          : descripcionConCapitulo(reclamada.youtube_descripcion || '', reclamada.capitulo),
+         accessToken,
+       )
+     } catch (e) {
+@@ -278,7 +289,13 @@
+       if (tokenError || !tokenRow) {
+         throw new Error('No hay token de Instagram guardado — revisar refrescar-token-instagram.')
+       }
+-      const mediaId = await publicarReel(
++      const mediaId = modoHistoria
++        ? await publicarHistoria(reclamada.video_url, {
++          igUserId: Deno.env.get('INSTAGRAM_BUSINESS_ACCOUNT_ID')!,
++          accessToken: tokenRow.access_token,
++          containerTimeoutMs: 120_000,
++        })
++        : await publicarReel(
+         reclamada.video_url,
+         reclamada.copy_instagram || '',
+         reclamada.portada_url ?? null,
+--- a/publicar-clip/capitulo.ts
++++ b/publicar-clip/capitulo.ts
+@@ -17,3 +17,11 @@
+   const cierre = `Del capítulo ${capitulo} de Rayando el CDA\n#RECDA${capitulo}`
+   return limpia ? `${limpia}\n\n${cierre}` : cierre
+ }
++
++// Cuñas en vivo (modo historia): el link al programa en vivo va en la primera
++// línea, que es la que se ve sin abrir la descripción. Idempotente.
++export function descripcionEnVivo(descripcion: string, url: string): string {
++  const linea = `🔴 Míralo EN VIVO ahora: ${url}`
++  const resto = (descripcion || '').split('\n').filter((l) => !l.startsWith('🔴 Míralo EN VIVO')).join('\n').trim()
++  return resto ? `${linea}\n\n${resto}` : linea
++}
+--- a/publicar-clip/instagram.ts
++++ b/publicar-clip/instagram.ts
+@@ -87,3 +87,37 @@
+   await esperarContenedorListo(creationId, config, fetchImpl, sleepMs)
+   return await publicarContenedor(creationId, config, fetchImpl)
+ }
++
++// Historia (cuñas en vivo): media_type STORIES, sin caption ni portada
++// (las historias no los usan). Mismo flujo de contenedor que el Reel.
++export async function crearContenedorHistoria(
++  videoUrl: string,
++  config: InstagramConfig,
++  fetchImpl: typeof fetch = fetch,
++): Promise<string> {
++  const params = new URLSearchParams({
++    media_type: 'STORIES',
++    video_url: videoUrl,
++    access_token: config.accessToken,
++  })
++  const resp = await fetchImpl(`${GRAPH_API_BASE}/${config.igUserId}/media`, {
++    method: 'POST',
++    body: params,
++  })
++  if (!resp.ok) {
++    throw new Error(`Instagram: error al crear el contenedor de historia (${resp.status}): ${await resp.text()}`)
++  }
++  const data = await resp.json()
++  return data.id as string
++}
++
++export async function publicarHistoria(
++  videoUrl: string,
++  config: InstagramConfig,
++  fetchImpl: typeof fetch = fetch,
++  sleepMs?: (ms: number) => Promise<void>,
++): Promise<string> {
++  const creationId = await crearContenedorHistoria(videoUrl, config, fetchImpl)
++  await esperarContenedorListo(creationId, config, fetchImpl, sleepMs)
++  return await publicarContenedor(creationId, config, fetchImpl)
++}
