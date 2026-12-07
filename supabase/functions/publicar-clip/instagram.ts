@@ -91,3 +91,37 @@ export async function publicarReel(
   await esperarContenedorListo(creationId, config, fetchImpl, sleepMs)
   return await publicarContenedor(creationId, config, fetchImpl)
 }
+
+// Historia (cuñas en vivo): media_type STORIES, sin caption ni portada
+// (las historias no los usan). Mismo flujo de contenedor que el Reel.
+export async function crearContenedorHistoria(
+  videoUrl: string,
+  config: InstagramConfig,
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  const params = new URLSearchParams({
+    media_type: 'STORIES',
+    video_url: videoUrl,
+    access_token: config.accessToken,
+  })
+  const resp = await fetchImpl(`${config.graphBase ?? GRAPH_API_BASE}/${config.igUserId}/media`, {
+    method: 'POST',
+    body: params,
+  })
+  if (!resp.ok) {
+    throw new Error(`Instagram: error al crear el contenedor de historia (${resp.status}): ${await resp.text()}`)
+  }
+  const data = await resp.json()
+  return data.id as string
+}
+
+export async function publicarHistoria(
+  videoUrl: string,
+  config: InstagramConfig,
+  fetchImpl: typeof fetch = fetch,
+  sleepMs?: (ms: number) => Promise<void>,
+): Promise<string> {
+  const creationId = await crearContenedorHistoria(videoUrl, config, fetchImpl)
+  await esperarContenedorListo(creationId, config, fetchImpl, sleepMs)
+  return await publicarContenedor(creationId, config, fetchImpl)
+}

@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { ClockCounterClockwise, ListChecks, ArrowsClockwise, SpinnerGap, Question, CheckCircle, Archive } from '@phosphor-icons/react'
 import { supabase } from './lib/supabaseClient'
 import { PROGRAMA } from './lib/programa'
@@ -7,6 +7,8 @@ import { getReviewerName, setReviewerName } from './lib/reviewer'
 import ReviewerGate from './components/ReviewerGate'
 import ClipCard from './components/ClipCard'
 import HistoryCard from './components/HistoryCard'
+import CunaVivoCard from './components/CunaVivoCard'
+import { esCunaVivo } from './lib/cunaVivo'
 import CapituloFiltro from './components/CapituloFiltro'
 import { TODOS, filtrarPorCapitulo } from './lib/capitulo'
 
@@ -23,6 +25,29 @@ async function fetchProgramaVigente() {
     .order('semana', { ascending: false })
     .limit(50)
   return (data ?? []).find((r) => FECHA_SEMANA.test(r.semana ?? ''))?.semana ?? null
+}
+
+// Cuñas en vivo: la pestaña Pendientes se refresca sola y avisa con sonido y
+// vibración cuando llega una nueva, para aprobar durante el programa.
+const REFRESCO_VIVO_MS = 30_000
+
+function avisarCunaNueva() {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext
+    const ctx = new Ctx()
+    for (const [i, f] of [880, 1320].entries()) {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.frequency.value = f
+      gain.gain.value = 0.2
+      osc.connect(gain).connect(ctx.destination)
+      osc.start(ctx.currentTime + i * 0.18)
+      osc.stop(ctx.currentTime + i * 0.18 + 0.15)
+    }
+  } catch {
+    // sin audio (el navegador lo bloquea hasta que se toca la página)
+  }
+  navigator.vibrate?.([200, 100, 200])
 }
 
 const EDITABLE_FIELDS = [
@@ -45,8 +70,10 @@ function App() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
-  const loadPending = useCallback(async () => {
-    setLoading(true)
+  const vivoVistos = useRef(null)
+
+  const loadPending = useCallback(async ({ silencioso = false } = {}) => {
+    if (!silencioso) setLoading(true)
     setError('')
     const vigente = await fetchProgramaVigente()
     let query = supabase.from('clips').select('*').eq('estado', 'pendiente')
@@ -57,7 +84,11 @@ function App() {
     if (fetchError) {
       setError(fetchError.message)
     } else {
-      setPendingClips(data ?? [])
+      const lista = data ?? []
+      const vivos = lista.filter(esCunaVivo).map((c) => c.id)
+      if (vivoVistos.current && vivos.some((id) => !vivoVistos.current.has(id))) avisarCunaNueva()
+      vivoVistos.current = new Set([...(vivoVistos.current ?? []), ...vivos])
+      setPendingClips(lista)
     }
     setLoading(false)
   }, [])
@@ -137,6 +168,14 @@ function App() {
     else if (tab === 'reserva') loadReserva()
     else loadPublished()
   }, [reviewer, tab, loadPending, loadHistory, loadReserva, loadPublished])
+
+  useEffect(() => {
+    if (!reviewer || tab !== 'pendientes') return
+    const id = setInterval(() => {
+      if (document.visibilityState === 'visible') loadPending({ silencioso: true })
+    }, REFRESCO_VIVO_MS)
+    return () => clearInterval(id)
+  }, [reviewer, tab, loadPending])
 
   function handleReviewerSubmit(name) {
     setReviewerName(name)
@@ -328,6 +367,38 @@ function App() {
     )
     setReservaClips((prev) => prev.filter((c) => c.id !== id))
     return data
+  }
+
+  // Cuña en vivo: aprobar y publicar como historia en un solo toque.
+  async function handlePublicarHistoria(id, pin) {
+    const { error: updateError } = await supabase
+      .from('clips')
+      .update({ estado: 'aprobado', revisado_por: reviewer, revisado_en: new Date().toISOString() })
+      .eq('id', id)
+      .eq('publicado', false)
+    if (updateError) throw updateError
+    const { error: invokeError } = await supabase.functions.invoke(PROGRAMA.funcionPublicar, {
+      body: { clip_id: id, pin, modo: 'historia', programa: PROGRAMA.id },
+    })
+    if (invokeError) {
+      let mensaje = invokeError.message
+      if (invokeError.context) {
+        try {
+          const body = await invokeError.context.json()
+          if (body?.error) mensaje = body.error
+        } catch {
+          // el body no era JSON parseable, se usa el mensaje genérico
+        }
+      }
+      throw new Error(mensaje)
+    }
+    setPendingClips((prev) => prev.filter((c) => c.id !== id))
+  }
+
+  async function handleDescartarVivo(clip) {
+    const fields = {}
+    for (const key of EDITABLE_FIELDS) fields[key] = clip[key]
+    await handleReject(clip.id, fields, 'Cuña en vivo descartada')
   }
 
   async function handleDelete(id) {
@@ -537,7 +608,17 @@ function App() {
         )}
 
         {!loading && !error && tab === 'pendientes' &&
-          pendingClips.map((clip) => (
+          pendingClips.filter(esCunaVivo).map((clip) => (
+            <CunaVivoCard
+              key={clip.id}
+              clip={clip}
+              onPublicarHistoria={handlePublicarHistoria}
+              onDescartar={handleDescartarVivo}
+            />
+          ))}
+
+        {!loading && !error && tab === 'pendientes' &&
+          pendingClips.filter((c) => !esCunaVivo(c)).map((clip) => (
             <ClipCard
               key={clip.id}
               clip={clip}

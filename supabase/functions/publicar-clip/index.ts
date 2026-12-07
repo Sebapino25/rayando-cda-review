@@ -3,7 +3,7 @@ import { enviarAlerta } from '../_shared/email.ts'
 import { excedeLimite, VENTANA_MINUTOS_PIN, MAX_INTENTOS_PIN } from './pin.ts'
 import { obtenerAccessTokenYoutube, publicarYoutube } from './youtube.ts'
 import { descripcionConCapitulo } from './capitulo.ts'
-import { publicarReel } from './instagram.ts'
+import { publicarHistoria, publicarReel } from './instagram.ts'
 import { publicarTiktok, obtenerCreatorInfoParaUI, consultarEstadoPublicacion, TikTokPostOpciones } from './tiktok.ts'
 import { publicarReelFacebook } from './facebook.ts'
 import { configPrograma, normalizarPrograma, secretosFaltantes } from './programa.ts'
@@ -54,6 +54,7 @@ Deno.serve(async (req: Request) => {
     tiktok?: TikTokClientPayload | null
     publish_id?: string
     programa?: string
+    modo?: string
   }
   try {
     body = await req.json()
@@ -271,10 +272,13 @@ Deno.serve(async (req: Request) => {
     )
   }
 
+  // modo 'historia' (cuñas en vivo): YouTube pasa a público como Short y en
+  // Instagram va como historia, no como Reel. Facebook y TikTok no corren.
+  const modoHistoria = body.modo === 'historia'
   const publicarYoutubeFlag = programa.youtube.activo
   const publicarInstagramFlag = programa.instagram.activo
-  const publicarFacebookFlag = programa.facebook.activo
-  const publicarTiktokFlag = programa.tiktokPermitido && Deno.env.get('PUBLICAR_TIKTOK') === 'true'
+  const publicarFacebookFlag = programa.facebook.activo && !modoHistoria
+  const publicarTiktokFlag = programa.tiktokPermitido && Deno.env.get('PUBLICAR_TIKTOK') === 'true' && !modoHistoria
 
   const errores: string[] = []
   const actualizacion: Record<string, unknown> = {}
@@ -331,7 +335,13 @@ Deno.serve(async (req: Request) => {
         }
         tokenInstagram = tokenRow.access_token
       }
-      const mediaId = await publicarReel(
+      const configIg = {
+        igUserId: programa.instagram.igUserId!,
+        accessToken: tokenInstagram,
+        graphBase: programa.instagram.graphBase,
+        containerTimeoutMs: programa.instagram.containerTimeoutMs,
+      }
+      const mediaId = modoHistoria ? await publicarHistoria(reclamada.video_url, configIg) : await publicarReel(
         reclamada.video_url,
         reclamada.copy_instagram || '',
         reclamada.portada_url ?? null,

@@ -386,7 +386,7 @@ def _build_vertical_split(out_dir: Path, titulo_portada: str | None, plan: dict)
         con_titulo = False
         if titulo_portada:
             png = out_dir / "titulo_video.png"
-            portadas.render_video_titulo_png(png, layout_recda.OUT_W, 300, titulo_portada, 0)
+            portadas.render_video_titulo_png(png, layout_recda.OUT_W, layout_recda.TITULO_ALTO, titulo_portada, 0)
             cmd += ["-i", str(png)]
             con_titulo = True
         return layout_recda.filtro(plan, con_titulo), cmd, 3 if con_titulo else 2

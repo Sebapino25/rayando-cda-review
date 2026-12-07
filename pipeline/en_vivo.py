@@ -48,6 +48,7 @@ import portadas
 import publicar
 
 VIVO_DIR = config.BASE_DIR / "transcripciones-vivo"
+MARCA_VIVO = "[EN VIVO] "  # la app la usa para mostrar la cuña arriba y con el botón «Publicar historia»
 LOG: Path | None = None
 
 
@@ -256,7 +257,32 @@ def _subir_youtube_lento(video_path: Path, titulo: str, descripcion: str = "") -
     return resp["id"]
 
 
+_build_vertical_orig = cortar_clip.build_vertical
+
+
+def _build_vertical_sin_subtitulos(out_dir, has_subtitles, titulo_portada=None, plan=None):
+    """Cuña en vivo: sin subtítulos (va rápido y como historia), solo el titular grande."""
+    return _build_vertical_orig(out_dir, False, titulo_portada, plan)
+
+
+def avisar_pc(titulo: str, texto: str) -> None:
+    """Aviso de Windows en el PC (globo en la barra de tareas). No bloquea ni sale en OBS."""
+    t = titulo.replace("'", "''"); x = texto.replace("'", "''")
+    ps = ("Add-Type -AssemblyName System.Windows.Forms; $n=New-Object System.Windows.Forms.NotifyIcon; "
+          "$n.Icon=[System.Drawing.SystemIcons]::Information; $n.Visible=$true; "
+          f"$n.ShowBalloonTip(15000,'{t}','{x}',[System.Windows.Forms.ToolTipIcon]::Info); Start-Sleep 16; $n.Dispose()")
+    try:
+        import subprocess
+        subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps],
+                         creationflags=0x08000000)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def aplicar_cambios(sin_publicar_youtube: bool) -> None:
+    cortar_clip.build_vertical = _build_vertical_sin_subtitulos
+    layout_recda.TITULO_ALTO = 440
+    layout_recda.TITULO_Y = 230  # historias: la parte de arriba la tapa la barra del perfil
     cortar_clip.ffprobe_duration = _ffprobe_duration
     cortar_clip.run_ffmpeg = _run_ffmpeg
     cortar_clip.load_master_segments = _load_master_segments
@@ -414,10 +440,12 @@ def main():
                         reloj = time.time()
                         try:
                             res = cortar_clip.cortar_y_publicar(
-                                mkv, c.timestamp_inicio, c.timestamp_fin, nombre, razon=c.razon,
+                                mkv, c.timestamp_inicio, c.timestamp_fin, nombre, razon=MARCA_VIVO + c.razon,
                                 publicar_clip=not args.sin_publicar, capitulo=capitulo)
                             rangos.append((c.timestamp_inicio, c.timestamp_fin))
                             log(f"CUÑA {nombre} lista en {time.time() - reloj:.0f} s: {res}")
+                            if res and not res.get("sin_publicar"):
+                                avisar_pc("Cuña lista para aprobar", f"{nombre}: {c.razon[:120]}")
                         except Exception as e:  # noqa: BLE001
                             log(f"Cortar/subir {nombre} falló: {e}\n{traceback.format_exc()}")
             estado_path.write_text(json.dumps({

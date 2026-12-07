@@ -1,5 +1,5 @@
 import { assertEquals, assertStringIncludes } from 'https://deno.land/std@0.224.0/assert/mod.ts'
-import { publicarReel } from './instagram.ts'
+import { publicarHistoria, publicarReel } from './instagram.ts'
 
 const CONFIG_TEST = { igUserId: 'ig-user-1', accessToken: 'token-ig', containerTimeoutMs: 5000 }
 const sinEsperar = async (_ms: number) => {}
@@ -101,4 +101,23 @@ Deno.test('publicarReel usa graphBase cuando viene (SPA: graph.facebook.com)', a
   await publicarReel('https://v.mp4', 'c', null, { ...CONFIG_TEST, graphBase: 'https://graph.facebook.com/v24.0' }, fakeFetch as typeof fetch, sinEsperar)
   assertEquals(llamadas.length, 3)
   assertEquals(llamadas.every((u) => u.startsWith('https://graph.facebook.com/v24.0/')), true)
+})
+
+Deno.test('publicarHistoria manda media_type STORIES sin caption ni portada', async () => {
+  let cuerpo: URLSearchParams | undefined
+  const fakeFetch = async (url: string | URL, init?: RequestInit) => {
+    const u = url.toString()
+    if (u.includes('/media_publish')) return new Response(JSON.stringify({ id: 'historia-1' }), { status: 200 })
+    if (u.includes('/ig-user-1/media')) {
+      cuerpo = init?.body as URLSearchParams
+      return new Response(JSON.stringify({ id: 'creation-h' }), { status: 200 })
+    }
+    if (u.includes('status_code')) return new Response(JSON.stringify({ status_code: 'FINISHED' }), { status: 200 })
+    throw new Error(`URL no esperada en el test: ${u}`)
+  }
+  const id = await publicarHistoria('https://storage.ejemplo.com/vivo.mp4', CONFIG_TEST, fakeFetch as typeof fetch, sinEsperar)
+  assertEquals(id, 'historia-1')
+  assertEquals(cuerpo?.get('media_type'), 'STORIES')
+  assertEquals(cuerpo?.get('caption'), null)
+  assertEquals(cuerpo?.get('cover_url'), null)
 })

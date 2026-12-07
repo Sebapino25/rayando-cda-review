@@ -324,10 +324,12 @@ def filtro(plan: dict, con_titulo: bool) -> str:
         base = f"o{i}"
     g.append(f"[{base}][bot]vstack,drawbox=x=0:y={TOP_H - 4}:w={OUT_W}:h=8:color={ROJO}:t=fill[st]")
     if con_titulo:
-        g.append("[st][2:v]overlay=0:40[withlogo]")
+        g.append(f"[st][2:v]overlay=0:{TITULO_Y}[withlogo]")
     else:
         g.append("[st]null[withlogo]")
     return ";".join(g)
 
 
 SUBTITULOS = {"alineacion": 2, "margen_v": PROG_H + 70}
+TITULO_ALTO = 300  # alto de la banda del título sobre el primer plano (en_vivo.py lo agranda)
+TITULO_Y = 40  # en historias se baja, para que no lo tape la barra de Instagram
