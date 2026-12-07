@@ -1,0 +1,464 @@
+"""Cuñas en vivo de Rayando el CDA: corta shorts MIENTRAS el programa se está haciendo.
+
+Lee la grabación de OBS mientras crece (el .mkv se puede leer a medio escribir), y
+cada ~2,5 min:
+  1. saca el audio nuevo y lo transcribe (faster-whisper en CPU, prioridad baja, para
+     no competir con OBS);
+  2. le pasa a la IA los últimos minutos y le pide como máximo UNA frase contundente;
+  3. si la hay (puntaje >= umbral), corta el vertical en formato dividido (primer plano
+     de quien habla arriba, programa completo abajo, ver layout_recda.py), con
+     subtítulos, copys y portada, lo sube a YouTube NO LISTADO (subida lenta, para no
+     ahogar la transmisión) y lo deja PENDIENTE en la app.
+Nada se publica solo: se aprueba y publica desde la app (botón + PIN), como siempre.
+
+Usa el mismo núcleo que los shorts del martes (cortar_clip.cortar_y_publicar) con
+algunos cambios solo dentro de este proceso:
+  - transcripción en vivo propia (transcripciones-vivo\\), así la del martes no se
+    salta: el martes se transcribe y procesa todo como siempre, y procesar_programa
+    no repite los tramos ya cortados en vivo (lee metadata.json de clips\\<fecha>\\vivo-NN);
+  - video con NVENC (la tarjeta de video tiene un codificador aparte) en vez de x264;
+  - formato dividido en vez del fondo desenfocado.
+
+Uso (dejar abierto durante el programa; se cierra solo cuando OBS deja de grabar):
+  python en_vivo.py                     # espera la grabación nueva y trabaja en vivo
+  python en_vivo.py --sin-publicar      # corta en local, no sube nada
+  python en_vivo.py --simular "<mkv>" --desde 2300 --velocidad 8 --sin-publicar
+                                        # prueba con una grabación vieja
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import sys
+import threading
+import time
+import traceback
+from pathlib import Path
+
+import programa_cli  # noqa: F401  (antes de config)
+import config
+import cortar_clip
+import corregir_nombres
+import detectar_momentos as dm
+import layout_recda
+import portadas
+import publicar
+
+VIVO_DIR = config.BASE_DIR / "transcripciones-vivo"
+LOG: Path | None = None
+
+
+def log(msg: str) -> None:
+    linea = f"{dt.datetime.now():%H:%M:%S} {msg}"
+    print(linea, flush=True)
+    if LOG:
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(linea + "\n")
+
+
+def bajar_prioridad() -> None:
+    """Prioridad 'por debajo de lo normal' (los ffmpeg hijos la heredan): OBS siempre gana."""
+    try:
+        import psutil
+        psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
+    except Exception as e:  # noqa: BLE001
+        print(f"(no se pudo bajar la prioridad: {e})")
+
+
+# ------------------------------------------------------------------ OBS
+class ObsMonitor(threading.Thread):
+    """Lee OBS por WebSocket cada segundo: tiempo de grabación, escena al aire y
+    congestión de la transmisión. Si no conecta, el resto funciona igual (la escena
+    se adivina por el cuadro y el tiempo por el nombre del archivo)."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.ok = False
+        self.grabando = False
+        self.dur = 0.0
+        self.congestion = 0.0
+        self.escenas: list[tuple[float, str]] = []
+        self._cli = None
+
+    def conectar(self) -> bool:
+        try:
+            import obsws_python as obs
+            cfg = json.loads((Path.home() / "AppData/Roaming/obs-studio/plugin_config/obs-websocket/config.json")
+                             .read_text(encoding="utf-8"))
+            self._cli = obs.ReqClient(host="localhost", port=cfg.get("server_port", 4455),
+                                      password=cfg.get("server_password", ""), timeout=3)
+            self.ok = True
+        except Exception as e:  # noqa: BLE001
+            log(f"OBS WebSocket no disponible ({type(e).__name__}): sigo sin registro de escenas.")
+            self.ok = False
+        return self.ok
+
+    def run(self):
+        while True:
+            if not self.ok:
+                time.sleep(10)
+                self.conectar()
+                continue
+            try:
+                r = self._cli.get_record_status()
+                self.grabando = bool(r.output_active)
+                self.dur = r.output_duration / 1000.0
+                esc = self._cli.get_current_program_scene().current_program_scene_name
+                if self.grabando and (not self.escenas or self.escenas[-1][1] != esc):
+                    self.escenas.append((self.dur, esc))
+                try:
+                    self.congestion = float(self._cli.get_stream_status().output_congestion or 0)
+                except Exception:  # noqa: BLE001
+                    pass
+            except Exception as e:  # noqa: BLE001
+                log(f"OBS WebSocket se cayó ({type(e).__name__}); reintento.")
+                self.ok = False
+            time.sleep(1)
+
+    def escena_en(self, t0: float, t1: float) -> str | None:
+        """Escena con más tiempo al aire entre t0 y t1 (segundos de grabación)."""
+        if not self.escenas:
+            return None
+        tiempos: dict[str, float] = {}
+        marcas = self.escenas + [(1e9, "")]
+        for (a, esc), (b, _) in zip(marcas, marcas[1:]):
+            ini, fin = max(a, t0), min(b, t1)
+            if fin > ini:
+                tiempos[esc] = tiempos.get(esc, 0) + fin - ini
+        return max(tiempos, key=tiempos.get) if tiempos else None
+
+
+# ------------------------------------------------------------------ transcripción
+class Transcriptor:
+    def __init__(self, modelo: str):
+        transcribir_mod = __import__("transcribir")  # registra las DLL de NVIDIA si hacen falta
+        del transcribir_mod
+        from faster_whisper import WhisperModel
+        log(f"Cargando Whisper '{modelo}' en CPU (int8, 4 hilos)...")
+        self.m = WhisperModel(modelo, device="cpu", compute_type="int8", cpu_threads=4)
+        self.dic = corregir_nombres.cargar_diccionario()
+        self.prompt = corregir_nombres.construir_initial_prompt(self.dic) or config.WHISPER_CONTEXTO
+
+    def tramo(self, mkv: Path, t0: float, t1: float, wav: Path) -> list[dict]:
+        cortar_clip.run_ffmpeg(["ffmpeg", "-y", "-v", "error", "-ss", f"{t0:.2f}", "-i", str(mkv),
+                                "-t", f"{t1 - t0:.2f}", "-vn", "-ac", "1", "-ar", "16000", str(wav)])
+        segs, _ = self.m.transcribe(str(wav), language="es", vad_filter=True, beam_size=1,
+                                    initial_prompt=self.prompt)
+        out = []
+        for s in segs:
+            texto = corregir_nombres.corregir_texto(s.text.strip(), self.dic)
+            if texto:
+                out.append({"start": t0 + s.start, "end": t0 + s.end, "text": texto})
+        return out
+
+
+# ------------------------------------------------------------------ detección
+SYSTEM_VIVO = """Eres el editor de redes de "Rayando el CDA", programa semanal de hinchas \
+de Universidad de Chile (la U), hecho por un panel de 3 personas. Identidad crítica de la \
+dirigencia actual del club, no oficialista. Tono cercano, chileno, directo.
+
+El programa está AL AIRE ahora. Te paso los últimos minutos de la transcripción, como \
+lista numerada de segmentos. Tu trabajo: decidir si en este tramo hay UNA cuña para subir \
+ya mismo a Shorts y Reels mientras el programa sigue. Una cuña es una frase contundente \
+que se entiende sola, sin contexto: una opinión fuerte sobre la U o la dirigencia, un \
+remate gracioso, una predicción polémica, algo que dan ganas de compartir o comentar.
+
+Devuelve como máximo 1 candidato (o ninguno, que es lo normal si el tramo es de \
+transición, lectura de datos, saludos o charla sin remate). Elige un rango contiguo \
+[idx_inicio, idx_fin] de la lista, nunca un tiempo inventado. Debe durar entre {dmin} y \
+{dmax} segundos. Que empiece donde empieza la idea (empieza_oracion=true) y termine en el \
+remate (termina_oracion=true): mejor corto y punzante que largo.
+
+razon: 1-2 frases específicas sobre por qué funciona sola. puntaje: entero de 1 a 10 \
+(9-10 imperdible, 7-8 muy buena, 6 o menos no vale la pena subirla en vivo). Sé exigente."""
+
+
+def detectar(segments: list[dict], i0: int, i1: int, dmin: float, dmax: float):
+    lista = dm._construir_lista_segmentos(segments, i0, i1)
+    system = SYSTEM_VIVO.format(dmin=int(dmin), dmax=int(dmax))
+    msg = (f"Tramo de {segments[i0]['start'] / 60:.1f} a {segments[i1 - 1]['end'] / 60:.1f} minutos del programa "
+           f"({i1 - i0} segmentos). Índices del programa completo: elige solo de este tramo.\n\n{lista}")
+    crudos = dm._llamar_modelo(system, msg, dm._schema_con_puntaje())
+    validos = dm._validar_candidatos(crudos, segments, None, i0, i1 - 1, [])
+    return [c for c in validos if dmin <= c.duracion_segundos <= dmax]
+
+
+# ------------------------------------------------------------------ cambios dentro de este proceso
+class Ctx:
+    mkv: Path | None = None
+    dur = 0.0
+    segments: list[dict] = []
+    obs: ObsMonitor | None = None
+    clip: tuple[float, float] | None = None
+    kbps_subida = 4000
+
+
+_ffprobe_dur_orig = cortar_clip.ffprobe_duration
+_run_ffmpeg_orig = cortar_clip.run_ffmpeg
+
+
+def _ffprobe_duration(path: Path) -> float:
+    if Ctx.mkv and Path(path) == Ctx.mkv:
+        return Ctx.dur
+    return _ffprobe_dur_orig(path)
+
+
+def _run_ffmpeg(cmd, cwd=None):
+    """x264 -> NVENC (codificador aparte en la tarjeta; casi no carga CPU)."""
+    cmd = list(cmd)
+    if "libx264" in cmd:
+        i = cmd.index("libx264")
+        cmd[i] = "h264_nvenc"
+        # -preset veryfast -crf N  ->  -preset p5 -rc vbr -cq N+3 -maxrate 6M
+        if "-preset" in cmd:
+            cmd[cmd.index("-preset") + 1] = "p5"
+        if "-crf" in cmd:
+            j = cmd.index("-crf")
+            cq = str(int(cmd[j + 1]) + 3)
+            cmd[j:j + 2] = ["-rc", "vbr", "-cq", cq, "-b:v", "0", "-maxrate", "6M", "-bufsize", "12M"]
+    return _run_ffmpeg_orig(cmd, cwd=cwd)
+
+
+def _load_master_segments(video_path):
+    return Ctx.segments
+
+
+def _plan_para_vertical(out_dir: Path):
+    escena = None
+    if Ctx.obs and Ctx.clip:
+        escena = Ctx.obs.escena_en(*Ctx.clip)
+    try:
+        plan = layout_recda.planificar(Path(out_dir) / "horizontal_original.mp4", escena)
+    except Exception as e:  # noqa: BLE001
+        log(f"  Formato dividido falló ({e}): fondo desenfocado.")
+        return None
+    if plan is None:
+        log(f"  Escena sin cámaras ({escena or 'desconocida'}): fondo desenfocado.")
+        return None
+    nombres = [plan["cams"][s["cam"]]["nombre"] for s in plan["segs"]]
+    log(f"  Formato dividido: {plan['escena']}, primer plano: {' > '.join(nombres)}")
+    (Path(out_dir) / layout_recda.PLAN_NOMBRE).write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
+    return plan
+
+
+def _build_vertical_split(out_dir: Path, titulo_portada, plan):
+    from layout_split import ajustar_subtitulos
+    ajustar_subtitulos(Path(out_dir) / "subtitulos.ass", {"subtitulos": layout_recda.SUBTITULOS})
+    cmd = ["ffmpeg", "-y", "-i", "horizontal_original.mp4", "-i", str(config.LOGO_PATH)]
+    con_titulo = False
+    if titulo_portada:
+        png = Path(out_dir) / "titulo_video.png"
+        portadas.render_video_titulo_png(png, layout_recda.OUT_W, 300, titulo_portada, 0)
+        cmd += ["-i", str(png)]
+        con_titulo = True
+    return layout_recda.filtro(plan, con_titulo), cmd, 3 if con_titulo else 2
+
+
+def _subir_youtube_lento(video_path: Path, titulo: str, descripcion: str = "") -> str:
+    """Igual que publicar.subir_youtube, pero en trozos de 1 MB a ~Ctx.kbps_subida, y
+    pausando si OBS reporta congestión, para no ahogar la transmisión."""
+    from googleapiclient.http import MediaFileUpload
+    youtube = publicar.get_youtube_client()
+    body = {
+        "snippet": {"title": titulo, "description": descripcion or "", "categoryId": config.YOUTUBE_CATEGORY_ID},
+        "status": {"privacyStatus": config.YOUTUBE_PRIVACY_STATUS, "selfDeclaredMadeForKids": False},
+    }
+    trozo = 1024 * 1024
+    media = MediaFileUpload(str(video_path), chunksize=trozo, resumable=True, mimetype="video/mp4")
+    req = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
+    resp = None
+    objetivo = trozo * 8 / (Ctx.kbps_subida * 1000)
+    while resp is None:
+        while Ctx.obs and Ctx.obs.congestion > 0.2:
+            time.sleep(2)
+        t = time.time()
+        _, resp = req.next_chunk()
+        espera = objetivo - (time.time() - t)
+        if resp is None and espera > 0:
+            time.sleep(espera)
+    return resp["id"]
+
+
+def aplicar_cambios(sin_publicar_youtube: bool) -> None:
+    cortar_clip.ffprobe_duration = _ffprobe_duration
+    cortar_clip.run_ffmpeg = _run_ffmpeg
+    cortar_clip.load_master_segments = _load_master_segments
+    cortar_clip._plan_para_vertical = _plan_para_vertical
+    cortar_clip._build_vertical_split = _build_vertical_split
+    config.VERTICAL_LAYOUT = "recda_split"  # solo para que preparar_plan_layout no haga nada
+    publicar.subir_youtube = _subir_youtube_lento
+    if sin_publicar_youtube:
+        config.SUBIR_YOUTUBE = False
+
+
+# ------------------------------------------------------------------ bucle
+def esperar_grabacion(obs: ObsMonitor, inicio: float) -> Path:
+    log(f"Esperando que OBS empiece a grabar en {config.RECORDINGS_DIR} ...")
+    while True:
+        mkvs = sorted(config.RECORDINGS_DIR.glob("*.mkv"), key=lambda p: p.stat().st_mtime)
+        if mkvs:
+            m = mkvs[-1]
+            if m.stat().st_ctime > inicio - 1800 and time.time() - m.stat().st_mtime < 30:
+                return m
+        time.sleep(10)
+
+
+def duracion_viva(mkv: Path, obs: ObsMonitor) -> float:
+    if obs.ok and obs.grabando:
+        return obs.dur
+    try:  # "AAAA-MM-DD HH-MM-SS.mkv": hora de inicio en el nombre
+        ini = dt.datetime.strptime(mkv.stem, "%Y-%m-%d %H-%M-%S")
+        return max(0.0, (dt.datetime.fromtimestamp(mkv.stat().st_mtime) - ini).total_seconds() - 5)
+    except ValueError:
+        return 0.0
+
+
+def main():
+    global LOG
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--mkv", help="Grabación a seguir (por defecto, la que OBS empiece a grabar).")
+    ap.add_argument("--simular", help="Grabación terminada para probar como si fuera en vivo.")
+    ap.add_argument("--desde", type=float, default=0, help="(simular) segundo donde parte.")
+    ap.add_argument("--hasta", type=float, default=None, help="(simular) segundo donde termina.")
+    ap.add_argument("--velocidad", type=float, default=1.0, help="(simular) 8 = 8 veces más rápido.")
+    ap.add_argument("--intervalo", type=float, default=150, help="Segundos de grabación por tramo.")
+    ap.add_argument("--max-cunas", type=int, default=4, help="Tope por programa (cuota de YouTube: ~6 subidas al día).")
+    ap.add_argument("--umbral", type=int, default=7, help="Puntaje mínimo de la IA (1-10).")
+    ap.add_argument("--dur-min", type=float, default=15)
+    ap.add_argument("--dur-max", type=float, default=60)
+    ap.add_argument("--modelo", default="small", help="Whisper (small rinde ~10x en CPU).")
+    ap.add_argument("--kbps", type=int, default=4000, help="Tope de subida a YouTube (kbit/s).")
+    ap.add_argument("--sin-publicar", action="store_true", help="Corta en local; no sube nada a YouTube ni a la app.")
+    ap.add_argument("--sin-youtube", action="store_true", help="Sube solo a la app (Storage), no a YouTube.")
+    ap.add_argument("--capitulo", type=int, default=None)
+    args = ap.parse_args()
+
+    bajar_prioridad()
+    aplicar_cambios(args.sin_youtube)
+    Ctx.kbps_subida = args.kbps
+    VIVO_DIR.mkdir(parents=True, exist_ok=True)
+
+    obs = ObsMonitor()
+    Ctx.obs = obs
+    simulando = bool(args.simular)
+    if not simulando:
+        obs.conectar()
+        obs.start()
+        mkv = Path(args.mkv) if args.mkv else esperar_grabacion(obs, time.time())
+    else:
+        mkv = Path(args.simular)
+    Ctx.mkv = mkv
+    trabajo = VIVO_DIR / mkv.stem
+    trabajo.mkdir(parents=True, exist_ok=True)
+    LOG = trabajo / "en_vivo.log"
+    log(f"Grabación: {mkv}" + (f"  (SIMULACIÓN x{args.velocidad} desde {args.desde:.0f}s)" if simulando else ""))
+
+    capitulo = args.capitulo
+    if capitulo is None and not args.sin_publicar:
+        try:
+            import capitulos
+            capitulo = capitulos.asignar_capitulo(mkv)
+        except Exception as e:  # noqa: BLE001
+            log(f"Capítulo no asignado ({e}); se corrige después con corregir_capitulo.py.")
+    log(f"Capítulo: {capitulo}")
+
+    program_date = cortar_clip.program_date_from_name(mkv)
+    fecha_dir = config.CLIPS_DIR / program_date
+    hechas = sorted(fecha_dir.glob("vivo-*")) if fecha_dir.exists() else []
+    n_cuna = len(hechas)
+    rangos = []
+    for h in hechas:
+        try:
+            md = json.loads((h / "metadata.json").read_text(encoding="utf-8"))
+            rangos.append((cortar_clip.parse_time(md["timestamp_inicio"]), cortar_clip.parse_time(md["timestamp_fin"])))
+        except Exception:  # noqa: BLE001
+            pass
+
+    tr = Transcriptor(args.modelo)
+    transcrito = args.desde  # hasta dónde hay transcripción
+    revisado = args.desde    # hasta dónde ya se buscó cuña
+    t_sim0 = time.time()
+    sin_cambio = 0
+    estado_path = trabajo / "estado.json"
+
+    while True:
+        if simulando:
+            Ctx.dur = args.desde + (time.time() - t_sim0) * args.velocidad
+            if args.hasta and Ctx.dur >= args.hasta:
+                Ctx.dur = args.hasta
+            terminada = bool(args.hasta) and Ctx.dur >= args.hasta
+        else:
+            nueva = duracion_viva(mkv, obs)
+            sin_cambio = sin_cambio + 1 if nueva <= Ctx.dur + 0.5 else 0
+            Ctx.dur = max(Ctx.dur, nueva)
+            terminada = (obs.ok and not obs.grabando and Ctx.dur > 0) or sin_cambio > 12
+
+        fin_tramo = Ctx.dur - 3
+        if fin_tramo - transcrito >= args.intervalo or (terminada and fin_tramo - transcrito > 20):
+            t0 = max(args.desde, transcrito - 8)
+            reloj = time.time()
+            try:
+                nuevos = tr.tramo(mkv, t0, fin_tramo, trabajo / "tramo.wav")
+            except Exception as e:  # noqa: BLE001
+                log(f"Transcripción del tramo falló: {e}")
+                nuevos = []
+            ultimo_fin = Ctx.segments[-1]["end"] if Ctx.segments else 0
+            nuevos = [s for s in nuevos if s["start"] >= ultimo_fin - 0.8]
+            Ctx.segments.extend(nuevos)
+            transcrito = fin_tramo
+            (trabajo / "transcripcion.json").write_text(json.dumps({"segments": Ctx.segments}, ensure_ascii=False),
+                                                       encoding="utf-8")
+            log(f"Transcrito hasta {transcrito / 60:.1f} min (+{len(nuevos)} segmentos, {time.time() - reloj:.0f} s).")
+
+            # buscar cuña en los últimos minutos (dejando fuera los últimos 15 s, que pueden seguir)
+            if n_cuna < args.max_cunas and Ctx.segments and (transcrito - revisado >= 200 or terminada):
+                desde_t = max(revisado - 60, rangos[-1][1] if rangos else 0)
+                hasta_t = transcrito - 15
+                idx = [i for i, s in enumerate(Ctx.segments) if s["start"] >= desde_t and s["end"] <= hasta_t]
+                if len(idx) >= 5:
+                    try:
+                        cands = detectar(Ctx.segments, idx[0], idx[-1] + 1, args.dur_min, args.dur_max)
+                    except Exception as e:  # noqa: BLE001
+                        log(f"Detección falló: {e}")
+                        cands = []
+                    revisado = hasta_t
+                    if not cands:
+                        log(f"Sin cuña entre {desde_t / 60:.1f} y {hasta_t / 60:.1f} min.")
+                    for c in cands:
+                        solapa = any(not (c.timestamp_fin < a or c.timestamp_inicio > b) for a, b in rangos)
+                        log(f"Candidata {c.timestamp_inicio / 60:.1f}-{c.timestamp_fin / 60:.1f} min, "
+                            f"puntaje {c.puntaje}: {c.razon}")
+                        if solapa or (c.puntaje or 0) < args.umbral:
+                            log("  (no llega al umbral o se repite)")
+                            continue
+                        n_cuna += 1
+                        nombre = f"vivo-{n_cuna:02d}"
+                        Ctx.clip = (c.timestamp_inicio, c.timestamp_fin)
+                        reloj = time.time()
+                        try:
+                            res = cortar_clip.cortar_y_publicar(
+                                mkv, c.timestamp_inicio, c.timestamp_fin, nombre, razon=c.razon,
+                                publicar_clip=not args.sin_publicar, capitulo=capitulo)
+                            rangos.append((c.timestamp_inicio, c.timestamp_fin))
+                            log(f"CUÑA {nombre} lista en {time.time() - reloj:.0f} s: {res}")
+                        except Exception as e:  # noqa: BLE001
+                            log(f"Cortar/subir {nombre} falló: {e}\n{traceback.format_exc()}")
+            (trabajo / "escenas.json").write_text(json.dumps(obs.escenas, ensure_ascii=False), encoding="utf-8")
+            estado_path.write_text(json.dumps({
+                "grabacion": str(mkv), "transcrito_min": round(transcrito / 60, 1), "cunas": n_cuna,
+                "obs": obs.ok, "escena": obs.escenas[-1][1] if obs.escenas else None,
+                "congestion": obs.congestion, "hora": dt.datetime.now().isoformat(timespec="seconds"),
+            }, ensure_ascii=False), encoding="utf-8")
+
+        if terminada and fin_tramo - transcrito <= 20:
+            (trabajo / "escenas.json").write_text(json.dumps(obs.escenas, ensure_ascii=False), encoding="utf-8")
+            log(f"La grabación terminó. {n_cuna} cuña(s). El martes se procesa todo como siempre.")
+            break
+        time.sleep(5)
+
+
+if __name__ == "__main__":
+    main()
