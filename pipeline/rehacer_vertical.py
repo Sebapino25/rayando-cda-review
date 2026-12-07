@@ -51,7 +51,7 @@ def rehacer(carpeta: Path, subir: bool, replanificar: bool = True, portadas_tamb
     if titulo_nuevo:
         cambiar_titulo_copys(carpeta, titulo_nuevo)
         portadas_tambien = True
-    if replanificar and config.VERTICAL_LAYOUT == "split":
+    if replanificar and config.VERTICAL_LAYOUT in ("split", "recda_split"):
         # vuelve a mirar la grabación (escena, quién habla, zócalo) con el layout.json actual
         meta = json.loads((carpeta / "metadata.json").read_text(encoding="utf-8"))
         fuente = Path(meta["video_fuente"])

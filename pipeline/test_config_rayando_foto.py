@@ -33,7 +33,7 @@ CLAVES_NUEVAS = {
     "PROGRAMAS_DIR": "<PIPELINE>/programas",
     "SUBIR_YOUTUBE": True,
     "LAYOUT_SPLIT_JSON": None,
-    "VERTICAL_LAYOUT": "blur",
+    "VERTICAL_LAYOUT": "recda_split",  # cambio pedido por Seba el 7 dic 2026
     "LOGO_POSICION": "bottom-right",
     "MANTENER_CAPITULOS": None,
     "PROMPT_DETECCION": None,

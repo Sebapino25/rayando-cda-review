@@ -82,6 +82,7 @@ class ObsMonitor(threading.Thread):
         self.congestion = 0.0
         self.escenas: list[tuple[float, str]] = []
         self._cli = None
+        self.coleccion: str | None = None
 
     def conectar(self) -> bool:
         try:
@@ -91,6 +92,10 @@ class ObsMonitor(threading.Thread):
             self._cli = obs.ReqClient(host="localhost", port=cfg.get("server_port", 4455),
                                       password=cfg.get("server_password", ""), timeout=3)
             self.ok = True
+            try:
+                self.coleccion = self._cli.get_scene_collection_list().current_scene_collection_name
+            except Exception:  # noqa: BLE001
+                pass
         except Exception as e:  # noqa: BLE001
             log(f"OBS WebSocket no disponible ({type(e).__name__}): sigo sin registro de escenas.")
             self.ok = False
@@ -193,7 +198,7 @@ class Ctx:
     segments: list[dict] = []
     obs: ObsMonitor | None = None
     clip: tuple[float, float] | None = None
-    kbps_subida = 4000
+    kbps_subida = 20000
 
 
 _ffprobe_dur_orig = cortar_clip.ffprobe_duration
@@ -226,37 +231,6 @@ def _load_master_segments(video_path):
     return Ctx.segments
 
 
-def _plan_para_vertical(out_dir: Path):
-    escena = None
-    if Ctx.obs and Ctx.clip:
-        escena = Ctx.obs.escena_en(*Ctx.clip)
-    try:
-        plan = layout_recda.planificar(Path(out_dir) / "horizontal_original.mp4", escena)
-    except Exception as e:  # noqa: BLE001
-        log(f"  Formato dividido falló ({e}): fondo desenfocado.")
-        return None
-    if plan is None:
-        log(f"  Escena sin cámaras ({escena or 'desconocida'}): fondo desenfocado.")
-        return None
-    nombres = [plan["cams"][s["cam"]]["nombre"] for s in plan["segs"]]
-    log(f"  Formato dividido: {plan['escena']}, primer plano: {' > '.join(nombres)}")
-    (Path(out_dir) / layout_recda.PLAN_NOMBRE).write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
-    return plan
-
-
-def _build_vertical_split(out_dir: Path, titulo_portada, plan):
-    from layout_split import ajustar_subtitulos
-    ajustar_subtitulos(Path(out_dir) / "subtitulos.ass", {"subtitulos": layout_recda.SUBTITULOS})
-    cmd = ["ffmpeg", "-y", "-i", "horizontal_original.mp4", "-i", str(config.LOGO_PATH)]
-    con_titulo = False
-    if titulo_portada:
-        png = Path(out_dir) / "titulo_video.png"
-        portadas.render_video_titulo_png(png, layout_recda.OUT_W, 300, titulo_portada, 0)
-        cmd += ["-i", str(png)]
-        con_titulo = True
-    return layout_recda.filtro(plan, con_titulo), cmd, 3 if con_titulo else 2
-
-
 def _subir_youtube_lento(video_path: Path, titulo: str, descripcion: str = "") -> str:
     """Igual que publicar.subir_youtube, pero en trozos de 1 MB a ~Ctx.kbps_subida, y
     pausando si OBS reporta congestión, para no ahogar la transmisión."""
@@ -286,9 +260,6 @@ def aplicar_cambios(sin_publicar_youtube: bool) -> None:
     cortar_clip.ffprobe_duration = _ffprobe_duration
     cortar_clip.run_ffmpeg = _run_ffmpeg
     cortar_clip.load_master_segments = _load_master_segments
-    cortar_clip._plan_para_vertical = _plan_para_vertical
-    cortar_clip._build_vertical_split = _build_vertical_split
-    config.VERTICAL_LAYOUT = "recda_split"  # solo para que preparar_plan_layout no haga nada
     publicar.subir_youtube = _subir_youtube_lento
     if sin_publicar_youtube:
         config.SUBIR_YOUTUBE = False
@@ -330,7 +301,7 @@ def main():
     ap.add_argument("--dur-min", type=float, default=15)
     ap.add_argument("--dur-max", type=float, default=60)
     ap.add_argument("--modelo", default="small", help="Whisper (small rinde ~10x en CPU).")
-    ap.add_argument("--kbps", type=int, default=4000, help="Tope de subida a YouTube (kbit/s).")
+    ap.add_argument("--kbps", type=int, default=20000, help="Tope de subida a YouTube (kbit/s).")
     ap.add_argument("--sin-publicar", action="store_true", help="Corta en local; no sube nada a YouTube ni a la app.")
     ap.add_argument("--sin-youtube", action="store_true", help="Sube solo a la app (Storage), no a YouTube.")
     ap.add_argument("--capitulo", type=int, default=None)
@@ -411,6 +382,9 @@ def main():
             transcrito = fin_tramo
             (trabajo / "transcripcion.json").write_text(json.dumps({"segments": Ctx.segments}, ensure_ascii=False),
                                                        encoding="utf-8")
+            (trabajo / "escenas.json").write_text(json.dumps(obs.escenas, ensure_ascii=False), encoding="utf-8")
+            if obs.coleccion:
+                (trabajo / "coleccion.json").write_text(json.dumps({"nombre": obs.coleccion, "archivo": obs.coleccion.replace(" ", "_") + ".json"}, ensure_ascii=False), encoding="utf-8")
             log(f"Transcrito hasta {transcrito / 60:.1f} min (+{len(nuevos)} segmentos, {time.time() - reloj:.0f} s).")
 
             # buscar cuña en los últimos minutos (dejando fuera los últimos 15 s, que pueden seguir)
@@ -446,7 +420,6 @@ def main():
                             log(f"CUÑA {nombre} lista en {time.time() - reloj:.0f} s: {res}")
                         except Exception as e:  # noqa: BLE001
                             log(f"Cortar/subir {nombre} falló: {e}\n{traceback.format_exc()}")
-            (trabajo / "escenas.json").write_text(json.dumps(obs.escenas, ensure_ascii=False), encoding="utf-8")
             estado_path.write_text(json.dumps({
                 "grabacion": str(mkv), "transcrito_min": round(transcrito / 60, 1), "cunas": n_cuna,
                 "obs": obs.ok, "escena": obs.escenas[-1][1] if obs.escenas else None,

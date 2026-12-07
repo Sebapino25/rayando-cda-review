@@ -11,6 +11,7 @@ import capitulos
 import config
 import copys_ia
 import corregir_nombres
+import layout_recda
 import layout_split
 import portadas
 import publicar
@@ -320,6 +321,8 @@ def preparar_plan_layout(video_path: Path, inicio_real: float, fin_real: float, 
     el programa no usa el layout dividido o no se pudo planificar (entonces build_vertical
     usa el fondo desenfocado). inicio_real/fin_real = limites reales del corte (con margen),
     los que devuelve cut_horizontal."""
+    if config.VERTICAL_LAYOUT == "recda_split":
+        return _preparar_plan_recda(video_path, inicio_real, out_dir)
     plan_path = out_dir / layout_split.PLAN_NOMBRE
     if config.VERTICAL_LAYOUT != "split" or not config.LAYOUT_SPLIT_JSON:
         return None
@@ -338,9 +341,30 @@ def preparar_plan_layout(video_path: Path, inicio_real: float, fin_real: float, 
     return plan
 
 
+def _preparar_plan_recda(video_path: Path, inicio_real: float, out_dir: Path) -> dict | None:
+    """Formato dividido de Recda (arriba quien habla, abajo el programa). None -> blur."""
+    plan_path = out_dir / layout_recda.PLAN_NOMBRE
+    plan_path.unlink(missing_ok=True)
+    try:
+        plan = layout_recda.planificar(out_dir / "horizontal_original.mp4", None, video_path, inicio_real)
+    except Exception as e:  # noqa: BLE001 - el formato nuevo nunca frena los shorts
+        print(f"  Formato dividido de Recda falló ({e}): se usa el fondo desenfocado.")
+        return None
+    if plan is None:
+        print("  Escena sin cámaras: se usa el fondo desenfocado.")
+        return None
+    plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
+    nombres = " > ".join(plan["cams"][s["cam"]]["nombre"] for s in plan["segs"])
+    print(f"  Formato dividido Recda: {plan['escena']}, quién habla por {plan['metodo']}: {nombres}")
+    return plan
+
+
 def _plan_para_vertical(out_dir: Path) -> dict | None:
     """Plan guardado (layout.json) si el programa usa layout dividido y calza con el
     horizontal_original.mp4 actual (misma duracion +-0.3 s); si no, None -> blur."""
+    if config.VERTICAL_LAYOUT == "recda_split":
+        ruta = out_dir / layout_recda.PLAN_NOMBRE
+        return json.loads(ruta.read_text(encoding="utf-8")) if ruta.exists() else None
     if config.VERTICAL_LAYOUT != "split" or not config.LAYOUT_SPLIT_JSON:
         return None
     plan = layout_split.cargar_plan(out_dir)
@@ -356,6 +380,16 @@ def _plan_para_vertical(out_dir: Path) -> dict | None:
 def _build_vertical_split(out_dir: Path, titulo_portada: str | None, plan: dict) -> tuple[str, list[str], int]:
     """Frente de video del vertical dividido. Devuelve (filter_complex terminado en [withlogo],
     cmd con las entradas -i, indice de la proxima entrada)."""
+    if config.VERTICAL_LAYOUT == "recda_split":
+        layout_split.ajustar_subtitulos(out_dir / "subtitulos.ass", {"subtitulos": layout_recda.SUBTITULOS})
+        cmd = ["ffmpeg", "-y", "-i", "horizontal_original.mp4", "-i", str(config.LOGO_PATH)]
+        con_titulo = False
+        if titulo_portada:
+            png = out_dir / "titulo_video.png"
+            portadas.render_video_titulo_png(png, layout_recda.OUT_W, 300, titulo_portada, 0)
+            cmd += ["-i", str(png)]
+            con_titulo = True
+        return layout_recda.filtro(plan, con_titulo), cmd, 3 if con_titulo else 2
     layout = layout_split.cargar_layout(config.LAYOUT_SPLIT_JSON)
     layout_split.ajustar_subtitulos(out_dir / "subtitulos.ass", layout)
     cmd = ["ffmpeg", "-y", "-i", "horizontal_original.mp4", "-i", str(config.LOGO_PATH)]

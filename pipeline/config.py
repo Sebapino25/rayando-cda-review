@@ -126,7 +126,7 @@ VERTICAL_FOREGROUND_SCALE = 1.15
 # se repiten entre programas y un ajuste de Rayando no debe caer en un clip de SPA.
 CLIP_OVERRIDES_PATH = PROJECT_DIR / "clip_overrides.json"
 
-VERTICAL_LAYOUT = "blur"
+VERTICAL_LAYOUT = "recda_split"  # Recda: arriba quien habla, abajo el programa (layout_recda.py, 7 dic 2026). SPA lo fija en "split"; "blur" = fondo desenfocado
 LAYOUT_SPLIT_JSON = None  # ruta al layout.json del programa (lo fija el perfil con la clave "layout")
 
 # --- Texto de titulo_portada en la franja superior de relleno (blur) del
