@@ -29,9 +29,12 @@ TOP_H = OUT_H - PROG_H            # 1312: primer plano arriba
 ASPECTO_TOP = OUT_W / TOP_H       # 0.823
 ROJO = "0xE30613"
 _ESCENAS_OBS = Path.home() / "AppData/Roaming/obs-studio/basic/scenes"
-# La colección sin márgenes (v2, 7 dic 2026) manda si existe.
-COLECCION_OBS = next((p for p in (_ESCENAS_OBS / "Rayando_Lunes_v2.json", _ESCENAS_OBS / "Rayando_Lunes.json") if p.exists()),
-                     _ESCENAS_OBS / "Rayando_Lunes.json")
+# La colección definitiva de los lunes (8 dic 2026: v2 + Vertical 3, renombrada) manda si existe;
+# las anteriores quedan como respaldo (archivadas en C:\Audiovisual\obs-archivo).
+_ARCHIVO_OBS = Path("C:/Audiovisual/obs-archivo/2026-12-08/scenes")
+COLECCION_OBS = next((p for p in (_ESCENAS_OBS / "Rayando_el_CDA_lunes.json", _ESCENAS_OBS / "Rayando_Lunes_v2.json",
+                                  _ARCHIVO_OBS / "Rayando_Lunes_v2.json", _ESCENAS_OBS / "Rayando_Lunes.json") if p.exists()),
+                     _ESCENAS_OBS / "Rayando_el_CDA_lunes.json")
 # Pistas de audio de la grabación (perfil "Rayando el CDA lunes v2"): 1 = mezcla.
 PISTAS = {"Seba": 2, "Cristian": 3, "Rene": 4, "Invitado": 5}
 VIVO_DIR = Path("C:/Audiovisual/rayando-el-cda/transcripciones-vivo")  # lo escribe en_vivo.py
@@ -274,8 +277,10 @@ def planificar(horizontal: Path, escena: str | None = None, mkv: Path | None = N
     if mkv is not None:  # la colección con que se grabó, si en_vivo.py la anotó
         try:
             nombre = json.loads((VIVO_DIR / Path(mkv).stem / "coleccion.json").read_text(encoding="utf-8"))["archivo"]
-            if (_ESCENAS_OBS / nombre).exists():
-                coleccion = _ESCENAS_OBS / nombre
+            for carpeta in (_ESCENAS_OBS, _ARCHIVO_OBS):  # grabaciones viejas: colección archivada
+                if (carpeta / nombre).exists():
+                    coleccion = carpeta / nombre
+                    break
         except (OSError, ValueError, KeyError):
             pass
     escenas = cargar_escenas(coleccion)
