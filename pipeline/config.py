@@ -128,6 +128,22 @@ CLIP_OVERRIDES_PATH = PROJECT_DIR / "clip_overrides.json"
 
 VERTICAL_LAYOUT = "recda_split"  # Recda: arriba quien habla, abajo el programa (layout_recda.py, 7 dic 2026). SPA lo fija en "split"; "blur" = fondo desenfocado
 LAYOUT_SPLIT_JSON = None  # ruta al layout.json del programa (lo fija el perfil con la clave "layout")
+# Formato dividido que lee OBS (layout_recda.py, para todos los programas desde el 8 dic 2026):
+# colecciones de OBS del programa, en orden de preferencia (la grabada manda si en_vivo.py la anotó).
+OBS_COLECCIONES = ("Rayando_el_CDA_lunes.json", "Rayando_Lunes_v2.json")
+OBS_CAMARAS_GRUPALES = {}  # {"Cam General": 2}: cámara con varias personas, se parte en franjas
+VERTICAL_LAYOUT_RESPALDO = None  # SPA: "split" (su formato anterior) si el dividido de OBS no se puede
+# Cuñas en vivo (en_vivo.py): cómo se presenta el programa a la IA y la banda del video.
+EN_VIVO_PROGRAMA = (
+    '"Rayando el CDA", programa semanal de hinchas de Universidad de Chile (la U), hecho por un panel '
+    "de 3 personas. Identidad crítica de la dirigencia actual del club, no oficialista. Tono cercano, "
+    "chileno, directo."
+)
+EN_VIVO_CUNA = "una opinión fuerte sobre la U o la dirigencia, un remate gracioso, una predicción polémica"
+EN_VIVO_CTA = ("ENTRA A VER EL PROGRAMA EN VIVO", "youtube.com/@rayandoelcda")
+EN_VIVO_CTA_PREVIA = ("SUSCRÍBETE AL CANAL", "youtube.com/@rayandoelcda")
+EN_VIVO_CTA_COLOR = (0xE3, 0x06, 0x13)  # rojo Recda
+EN_VIVO_CARPETAS_EXTRA = ()  # otras carpetas donde OBS puede grabar el programa (SPA presencial)
 
 # --- Texto de titulo_portada en la franja superior de relleno (blur) del
 # vertical (ver build_vertical en cortar_clip.py). Se dibuja debajo del logo,

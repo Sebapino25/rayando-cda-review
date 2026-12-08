@@ -60,10 +60,36 @@
     "DETECCION_VENTANA_SOLAPE_SEG": 90,
     "DETECCION_POR_VENTANA_MAX": 4,
     "CANDIDATOS_POOL_N": 12,
-    "VERTICAL_LAYOUT": "split",
+    "VERTICAL_LAYOUT": "recda_split",
     "SUBIR_YOUTUBE": true,
     "MANTENER_CAPITULOS": 2,
-    "YOUTUBE_CANAL_ID": "UCetzYersvsFAAeu26R7kL9g"
+    "YOUTUBE_CANAL_ID": "UCetzYersvsFAAeu26R7kL9g",
+    "VERTICAL_LAYOUT_RESPALDO": "split",
+    "OBS_COLECCIONES": [
+      "SPA_online.json",
+      "SPA_presencial.json"
+    ],
+    "OBS_CAMARAS_GRUPALES": {
+      "Cam General": 2
+    },
+    "EN_VIVO_PROGRAMA": "\"SPAreírse\", el programa de reacción en vivo de \"Siempre Pasa Algo\" (SPA), medio chileno de fútbol enfocado en el \"lado B\": Samuel y Cristián reaccionan a videos, posts y memes de la semana y leen los comentarios de la gente. Tono irreverente, cercano, chileno y con humor.",
+    "EN_VIVO_CUNA": "una reacción muy graciosa a un video, un comentario de la gente leído con un remate, un cahuín de farándula futbolera contado con gracia, una frase citable",
+    "EN_VIVO_CTA": [
+      "ENTRA A VER EL PROGRAMA EN VIVO",
+      "YouTube: Siempre Pasa Algo"
+    ],
+    "EN_VIVO_CTA_PREVIA": [
+      "SUSCRÍBETE AL CANAL",
+      "YouTube: Siempre Pasa Algo"
+    ],
+    "EN_VIVO_CTA_COLOR": [
+      228,
+      50,
+      220
+    ],
+    "EN_VIVO_CARPETAS_EXTRA": [
+      "pruebas/Vivo"
+    ]
   },
   "layout": "spa/layout.json",
   "clip_overrides": "spa/clip_overrides.json"

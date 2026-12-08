@@ -1,4 +1,4 @@
-"""Cuñas en vivo de Rayando el CDA: corta shorts MIENTRAS el programa se está haciendo.
+"""Cuñas en vivo (Rayando el CDA y SPAreírse): corta shorts MIENTRAS el programa se está haciendo.
 
 Lee la grabación de OBS mientras crece (el .mkv se puede leer a medio escribir), y
 cada ~2,5 min:
@@ -21,6 +21,7 @@ algunos cambios solo dentro de este proceso:
 
 Uso (dejar abierto durante el programa; se cierra solo cuando OBS deja de grabar):
   python en_vivo.py                     # espera la grabación nueva y trabaja en vivo
+  python en_vivo.py --programa spa      # SPAreírse (online o presencial: mira las dos carpetas)
   python en_vivo.py --sin-publicar      # corta en local, no sube nada
   python en_vivo.py --simular "<mkv>" --desde 2300 --velocidad 8 --sin-publicar
                                         # prueba con una grabación vieja
@@ -164,29 +165,28 @@ class Transcriptor:
 
 
 # ------------------------------------------------------------------ detección
-SYSTEM_VIVO = """Eres el editor de redes de "Rayando el CDA", programa semanal de hinchas \
-de Universidad de Chile (la U), hecho por un panel de 3 personas. Identidad crítica de la \
-dirigencia actual del club, no oficialista. Tono cercano, chileno, directo.
+SYSTEM_VIVO = """Eres el editor de redes de {programa}
 
 El programa está AL AIRE ahora. Te paso los últimos minutos de la transcripción, como \
 lista numerada de segmentos. Tu trabajo: decidir si en este tramo hay UNA cuña para subir \
 ya mismo a Shorts y Reels mientras el programa sigue. Una cuña es una frase contundente \
-que se entiende sola, sin contexto: una opinión fuerte sobre la U o la dirigencia, un \
-remate gracioso, una predicción polémica, algo que dan ganas de compartir o comentar.
+que se entiende sola, sin contexto: {cuna}, algo que dan ganas de compartir o comentar.
 
-Devuelve como máximo 1 candidato (o ninguno, que es lo normal si el tramo es de \
-transición, lectura de datos, saludos o charla sin remate). Elige un rango contiguo \
+Devuelve como máximo 1 candidato: el mejor momento del tramo. Ninguno solo si el tramo \
+es puro saludo, transición o lectura de datos sin opinión (el 7 dic, con un criterio más \
+estricto, la IA no eligió nada en 22 minutos de programa). Elige un rango contiguo \
 [idx_inicio, idx_fin] de la lista, nunca un tiempo inventado. Debe durar entre {dmin} y \
 {dmax} segundos. Que empiece donde empieza la idea (empieza_oracion=true) y termine en el \
 remate (termina_oracion=true): mejor corto y punzante que largo.
 
 razon: 1-2 frases específicas sobre por qué funciona sola. puntaje: entero de 1 a 10 \
-(9-10 imperdible, 7-8 muy buena, 6 o menos no vale la pena subirla en vivo). Sé exigente."""
+(9-10 imperdible, 7-8 muy buena, 6 o menos no vale la pena subirla en vivo)."""
 
 
 def detectar(segments: list[dict], i0: int, i1: int, dmin: float, dmax: float):
     lista = dm._construir_lista_segmentos(segments, i0, i1)
-    system = SYSTEM_VIVO.format(dmin=int(dmin), dmax=int(dmax))
+    system = SYSTEM_VIVO.format(dmin=int(dmin), dmax=int(dmax), programa=config.EN_VIVO_PROGRAMA,
+                                cuna=config.EN_VIVO_CUNA)
     if Ctx.previa:
         system = system.replace("El programa está AL AIRE ahora.", PREVIA_TEXTO)
     msg = (f"Tramo de {segments[i0]['start'] / 60:.1f} a {segments[i1 - 1]['end'] / 60:.1f} minutos del programa "
@@ -284,26 +284,26 @@ def avisar_pc(titulo: str, texto: str) -> None:
         pass
 
 
-CTA_LINEA1 = "ENTRA A VER EL PROGRAMA EN VIVO"
-CTA_LINEA2 = "youtube.com/@rayandoelcda"
+CTA_LINEA1, CTA_LINEA2 = config.EN_VIVO_CTA  # por programa (programas/<n>.json)
 
 
 # Previa (el equipo se conecta antes del programa y se graba, sin transmitir): todavía no
 # hay link del vivo, así que la banda invita a suscribirse al canal.
-CTA_PREVIA = ("SUSCRÍBETE AL CANAL", "youtube.com/@rayandoelcda")
+CTA_PREVIA = tuple(config.EN_VIVO_CTA_PREVIA)
 
 PREVIA_TEXTO = """Ahora NO es el programa: es la PREVIA, el panel conversando y preparándose unos minutos antes de salir al aire (se graba, no se transmite). Busca una cuña que dé ganas de ver el programa de esta noche: una opinión fuerte, un adelanto de lo que se va a discutir, un remate gracioso."""
 
 
 def render_cta_png(destino: Path, lineas: tuple[str, str] | None = None) -> Path:
-    """Banda roja con el llamado a entrar al programa (la API de Instagram no deja
-    poner el sticker de enlace, así que el link va escrito en el video)."""
+    """Banda con el llamado a entrar al programa, en el color del programa. El enlace
+    clickeable va aparte: sticker en la historia de Instagram (lo pone Seba desde la app)
+    y, en el Short, el logo del canal con el anillo EN VIVO."""
     from PIL import Image, ImageDraw, ImageFont
     w, h = layout_recda.OUT_W, layout_recda.CTA_ALTO
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     m = 48
-    d.rounded_rectangle([m, 10, w - m, h - 10], radius=28, fill=(0xE3, 0x06, 0x13, 235))
+    d.rounded_rectangle([m, 10, w - m, h - 10], radius=28, fill=(*config.EN_VIVO_CTA_COLOR, 235))
     f1 = ImageFont.truetype(config.PORTADA_FONT_PATH, 54)
     f2 = ImageFont.truetype(config.PORTADA_FONT_PATH, 40)
     linea1, linea2 = lineas or (CTA_LINEA1, CTA_LINEA2)
@@ -338,7 +338,7 @@ def aplicar_cambios(sin_publicar_youtube: bool, previa: bool = False) -> None:
 # ------------------------------------------------------------------ bucle
 def mover_a_descartadas(mkv: Path) -> None:
     """La previa no es el programa: si queda en grabaciones, el martes se procesaría como tal."""
-    destino_dir = config.RECORDINGS_DIR / "descartadas"
+    destino_dir = mkv.parent / "descartadas"
     for _ in range(12):  # OBS puede tardar unos segundos en soltar el archivo
         try:
             destino_dir.mkdir(exist_ok=True)
@@ -350,10 +350,17 @@ def mover_a_descartadas(mkv: Path) -> None:
     log(f"OJO: no pude mover {mkv.name} a descartadas. Muévela a mano antes del martes.")
 
 
+def carpetas_grabacion() -> list[Path]:
+    """Donde puede grabar OBS el programa (SPA presencial graba en pruebas/Vivo)."""
+    extra = [Path(c) if Path(c).is_absolute() else config.BASE_DIR / c for c in config.EN_VIVO_CARPETAS_EXTRA]
+    return [config.RECORDINGS_DIR] + [c for c in extra if c.exists()]
+
+
 def esperar_grabacion(obs: ObsMonitor, inicio: float) -> Path:
-    log(f"Esperando que OBS empiece a grabar en {config.RECORDINGS_DIR} ...")
+    carpetas = carpetas_grabacion()
+    log("Esperando que OBS empiece a grabar en " + " o ".join(str(c) for c in carpetas) + " ...")
     while True:
-        mkvs = sorted(config.RECORDINGS_DIR.glob("*.mkv"), key=lambda p: p.stat().st_mtime)
+        mkvs = sorted((m for c in carpetas for m in c.glob("*.mkv")), key=lambda p: p.stat().st_mtime)
         if mkvs:
             m = mkvs[-1]
             if m.stat().st_ctime > inicio - 1800 and time.time() - m.stat().st_mtime < 30:
@@ -384,7 +391,9 @@ def main():
                     help="Previa grabada antes del programa: banda «Suscríbete», tope 1 cuña y al final mueve el mkv a descartadas.")
     ap.add_argument("--max-cunas", type=int, default=None, help="Tope por programa (cuota de YouTube: ~6 subidas al día).")
     ap.add_argument("--umbral", type=int, default=7, help="Puntaje mínimo de la IA (1-10).")
-    ap.add_argument("--dur-min", type=float, default=15)
+    ap.add_argument("--dur-min", type=float, default=10)
+    ap.add_argument("--separacion", type=float, default=12,
+                    help="Minutos mínimos entre cuñas, para repartir el cupo en todo el programa (puntaje 9+ no espera).")
     ap.add_argument("--dur-max", type=float, default=60)
     ap.add_argument("--modelo", default="small", help="Whisper (small rinde ~10x en CPU).")
     ap.add_argument("--kbps", type=int, default=20000, help="Tope de subida a YouTube (kbit/s).")
@@ -417,7 +426,7 @@ def main():
     log(f"Grabación: {mkv}" + (f"  (SIMULACIÓN x{args.velocidad} desde {args.desde:.0f}s)" if simulando else ""))
 
     capitulo = args.capitulo
-    if capitulo is None and not args.sin_publicar:
+    if capitulo is None and not args.sin_publicar and config.PROGRAMA == "rayando":  # SPA aún no lleva capítulos
         try:
             import capitulos
             capitulo = capitulos.asignar_capitulo(mkv)
@@ -500,6 +509,9 @@ def main():
                             f"puntaje {c.puntaje}: {c.razon}")
                         if solapa or (c.puntaje or 0) < args.umbral:
                             log("  (no llega al umbral o se repite)")
+                            continue
+                        if rangos and (c.puntaje or 0) < 9 and c.timestamp_inicio - rangos[-1][1] < args.separacion * 60:
+                            log(f"  (muy cerca de la anterior: espero {args.separacion:.0f} min entre cuñas salvo puntaje 9+)")
                             continue
                         n_cuna += 1
                         nombre = f"vivo-{n_cuna:02d}"

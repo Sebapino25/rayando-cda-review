@@ -34,6 +34,19 @@ CLAVES_NUEVAS = {
     "SUBIR_YOUTUBE": True,
     "LAYOUT_SPLIT_JSON": None,
     "VERTICAL_LAYOUT": "recda_split",  # cambio pedido por Seba el 7 dic 2026
+    "OBS_COLECCIONES": ["Rayando_el_CDA_lunes.json", "Rayando_Lunes_v2.json"],  # 8 dic 2026
+    "OBS_CAMARAS_GRUPALES": {},
+    "VERTICAL_LAYOUT_RESPALDO": None,
+    "EN_VIVO_PROGRAMA": (
+        '"Rayando el CDA", programa semanal de hinchas de Universidad de Chile (la U), hecho por un panel '
+        "de 3 personas. Identidad crítica de la dirigencia actual del club, no oficialista. Tono cercano, "
+        "chileno, directo."
+    ),
+    "EN_VIVO_CUNA": "una opinión fuerte sobre la U o la dirigencia, un remate gracioso, una predicción polémica",
+    "EN_VIVO_CTA": ["ENTRA A VER EL PROGRAMA EN VIVO", "youtube.com/@rayandoelcda"],
+    "EN_VIVO_CTA_PREVIA": ["SUSCRÍBETE AL CANAL", "youtube.com/@rayandoelcda"],
+    "EN_VIVO_CTA_COLOR": [227, 6, 19],
+    "EN_VIVO_CARPETAS_EXTRA": [],
     "LOGO_POSICION": "bottom-right",
     "MANTENER_CAPITULOS": None,
     "PROMPT_DETECCION": None,

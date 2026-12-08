@@ -1,4 +1,4 @@
-"""Formato vertical dividido para Rayando el CDA (cuñas en vivo).
+"""Formato vertical dividido (Rayando el CDA y, desde el 8 dic 2026, SPAreírse).
 
 Arriba: primer plano de quien habla (recorte de su cámara en el lienzo de OBS),
 1080x1312. Abajo: el programa completo 16:9, 1080x608. Sin márgenes.
@@ -29,36 +29,140 @@ TOP_H = OUT_H - PROG_H            # 1312: primer plano arriba
 ASPECTO_TOP = OUT_W / TOP_H       # 0.823
 ROJO = "0xE30613"
 _ESCENAS_OBS = Path.home() / "AppData/Roaming/obs-studio/basic/scenes"
-# La colección definitiva de los lunes (8 dic 2026: v2 + Vertical 3, renombrada) manda si existe;
-# las anteriores quedan como respaldo (archivadas en C:\Audiovisual\obs-archivo).
+# Colecciones archivadas al ordenar OBS (8 dic 2026): las grabaciones viejas las siguen usando.
 _ARCHIVO_OBS = Path("C:/Audiovisual/obs-archivo/2026-12-08/scenes")
-COLECCION_OBS = next((p for p in (_ESCENAS_OBS / "Rayando_el_CDA_lunes.json", _ESCENAS_OBS / "Rayando_Lunes_v2.json",
-                                  _ARCHIVO_OBS / "Rayando_Lunes_v2.json", _ESCENAS_OBS / "Rayando_Lunes.json") if p.exists()),
-                     _ESCENAS_OBS / "Rayando_el_CDA_lunes.json")
-# Pistas de audio de la grabación (perfil "Rayando el CDA lunes v2"): 1 = mezcla.
+
+
+def _config():
+    import config  # tarde: config se importa después de programa_cli
+    return config
+
+
+def coleccion_por_defecto() -> Path:
+    """Primera colección del programa (config.OBS_COLECCIONES) que exista, en OBS o archivada."""
+    nombres = getattr(_config(), "OBS_COLECCIONES", ()) or ("Rayando_el_CDA_lunes.json",)
+    for nombre in nombres:
+        for carpeta in (_ESCENAS_OBS, _ARCHIVO_OBS):
+            if (carpeta / nombre).exists():
+                return carpeta / nombre
+    return _ESCENAS_OBS / nombres[0]
+
+
+COLECCION_OBS = coleccion_por_defecto()
+# Pistas de audio de Recda (perfil "Rayando el CDA lunes"): 1 = mezcla. Respaldo si la
+# colección no dice a qué pista va cada voz (ver pistas_de_coleccion).
 PISTAS = {"Seba": 2, "Cristian": 3, "Rene": 4, "Invitado": 5}
-VIVO_DIR = Path("C:/Audiovisual/rayando-el-cda/transcripciones-vivo")  # lo escribe en_vivo.py
+VIVO_DIR = _config().BASE_DIR / "transcripciones-vivo"  # lo escribe en_vivo.py
 PLAN_NOMBRE = "layout_recda.json"
 
 
 # ------------------------------------------------------------------ escenas desde OBS
-def cargar_escenas(coleccion: Path = COLECCION_OBS) -> dict[str, list[dict]]:
-    """{escena: [ {nombre, x, y, w, h}, ... ]} con las cámaras visibles de cada escena."""
-    d = json.loads(Path(coleccion).read_text(encoding="utf-8"))
+def _sin_tilde(t: str) -> str:
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", t) if unicodedata.category(c) != "Mn").lower().strip()
+
+
+def _tamano_fuente(src: dict) -> tuple[int, int] | None:
+    """Tamaño nativo de una fuente de OBS, cuando se puede saber desde el JSON."""
+    st = src.get("settings", {}) or {}
+    if src.get("id") == "browser_source":
+        return int(st.get("width", 800)), int(st.get("height", 600))
+    res = st.get("resolution")
+    if isinstance(res, str) and "x" in res:
+        a, b = res.lower().split("x", 1)
+        if a.strip().isdigit() and b.strip().isdigit():
+            return int(a), int(b)
+    if src.get("id") in ("dshow_input", "av_capture_input", "v4l2_input"):
+        return 1920, 1080  # cámaras: 1080p salvo que diga otra cosa
+    return None
+
+
+def rect_item(it: dict, src: dict | None) -> tuple[float, float, float, float] | None:
+    """(x, y, w, h) de lo que se ve de un item en el lienzo de 1920x1080 (alineación arriba-izq.).
+    bounds_type: 0 sin caja (escala), 1 estirar, 2 ajustar adentro, 3 llenar (con recorte)."""
+    pos, b = it.get("pos") or {}, it.get("bounds") or {}
+    x, y = float(pos.get("x", 0)), float(pos.get("y", 0))
+    bt = it.get("bounds_type", 0)
+    bw, bh = float(b.get("x", 0)), float(b.get("y", 0))
+    if bt in (1, 3):  # la caja se llena entera (Recda: 3 con bounds_crop)
+        return (x, y, bw, bh)
+    tam = _tamano_fuente(src or {})
+    if tam is None:
+        return (x, y, bw, bh) if bt else None
+    cw = tam[0] - it.get("crop_left", 0) - it.get("crop_right", 0)
+    ch = tam[1] - it.get("crop_top", 0) - it.get("crop_bottom", 0)
+    if cw <= 0 or ch <= 0:
+        return None
+    if bt == 2:  # ajustar adentro de la caja, centrado
+        k = min(bw / cw, bh / ch)
+        w, h = cw * k, ch * k
+        return (x + (bw - w) / 2, y + (bh - h) / 2, w, h)
+    sc = it.get("scale") or {}
+    return (x, y, cw * float(sc.get("x", 1)), ch * float(sc.get("y", 1)))
+
+
+def pistas_de_coleccion(d: dict) -> dict[str, int]:
+    """{persona: pista} desde el ruteo de audio de OBS: la fuente «Cam X» o «Mic X» que va a
+    una pista además de la 1 (mezcla). Ej. Recda: Cam Seba -> 1+2; SPA: Cam Samuel -> 1,2,7,8.
+    Si dos personas caen en la misma pista (micrófonos en la misma interfaz), no sirve."""
+    por_persona: dict[str, int] = {}
+    # Micrófonos que son el mismo dispositivo (SPA presencial: todos entran por la misma
+    # interfaz) llevan la misma mezcla en todas las pistas: no sirven para saber quién habla.
+    dispositivos: dict[str, set] = {}
+    for s in d.get("sources", []):
+        dev = (s.get("settings") or {}).get("device_id")
+        if s.get("name", "").startswith("Mic ") and dev:
+            dispositivos.setdefault(dev, set()).add(_sin_tilde(s["name"][4:]))
+    for s in d.get("sources", []):
+        nombre = s.get("name", "")
+        if not nombre.startswith(("Cam ", "Mic ")) or not s.get("mixers"):
+            continue
+        dev = (s.get("settings") or {}).get("device_id")
+        if nombre.startswith("Mic ") and dev and len(dispositivos.get(dev, ())) > 1:
+            continue
+        bits = [i + 1 for i in range(1, 6) if s["mixers"] & (1 << i)]  # pistas 2..6
+        if bits:
+            por_persona.setdefault(_sin_tilde(nombre[4:]), bits[0])
+    usadas = list(por_persona.values())
+    return {k: v for k, v in por_persona.items() if usadas.count(v) == 1}
+
+
+def cargar_escenas(coleccion: Path | None = None) -> dict[str, list[dict]]:
+    """{escena: [ {nombre, x, y, w, h[, pista]}, ... ]} con las cámaras visibles de cada escena.
+    Una cámara grupal (config.OBS_CAMARAS_GRUPALES, ej. «Cam General»: 2) se parte en franjas
+    verticales iguales, una por persona, y quién habla se elige por movimiento."""
+    d = json.loads(Path(coleccion or COLECCION_OBS).read_text(encoding="utf-8"))
+    fuentes = {s["name"]: s for s in d.get("sources", [])}
+    pistas = pistas_de_coleccion(d)
+    grupales = getattr(_config(), "OBS_CAMARAS_GRUPALES", {}) or {}
     escenas = {}
     for s in d.get("sources", []):
         if s.get("id") != "scene":
             continue
-        cams = []
+        cams, vistos = [], set()
         for it in s.get("settings", {}).get("items", []):
-            if not it.get("name", "").startswith("Cam ") or not it.get("visible", True):
+            nombre = it.get("name", "")
+            if not nombre.startswith("Cam ") or not it.get("visible", True):
                 continue
-            b = it.get("bounds") or {}
-            w, h = b.get("x", 0), b.get("y", 0)
-            if w < 50 or h < 50:
+            r = rect_item(it, fuentes.get(nombre))
+            if r is None:
                 continue
-            cams.append({"nombre": it["name"][4:], "x": int(it["pos"]["x"]), "y": int(it["pos"]["y"]),
-                         "w": int(w), "h": int(h)})
+            x, y, w, h = r
+            x0, y0 = max(0.0, x), max(0.0, y)  # lo que queda dentro del lienzo
+            x1, y1 = min(1920.0, x + w), min(1080.0, y + h)
+            w, h = x1 - x0, y1 - y0
+            if w < 50 or h < 50 or nombre in vistos:
+                continue
+            vistos.add(nombre)
+            partes = int(grupales.get(nombre, 1))
+            for k in range(partes):
+                wk = w / partes
+                cam = {"nombre": nombre[4:] if partes == 1 else f"{nombre[4:]} {k + 1}",
+                       "x": int(x0 + k * wk), "y": int(y0), "w": int(wk), "h": int(h)}
+                p = pistas.get(_sin_tilde(nombre[4:])) if partes == 1 else None
+                if p:
+                    cam["pista"] = p
+                cams.append(cam)
         if cams:
             escenas[s["name"]] = cams
     return escenas
@@ -202,8 +306,9 @@ def energia_pista(mkv: Path, pista: int, t0: float, dur: float, ventana: float =
 def quien_habla_audio(mkv: Path, t0: float, dur: float, cams: list[dict], ventana: float = 0.25,
                       min_seg_s: float = 1.5) -> list[dict] | None:
     """Segmentos [{t0, t1, cam}] eligiendo la pista con más voz. None si faltan pistas."""
-    pistas = [PISTAS.get(c["nombre"]) for c in cams]
-    if None in pistas or contar_pistas(mkv) < max(pistas):
+    respaldo = PISTAS if getattr(_config(), "PROGRAMA", "rayando") == "rayando" else {}
+    pistas = [c.get("pista") or respaldo.get(c["nombre"]) for c in cams]
+    if None in pistas or len(set(pistas)) < len(pistas) or contar_pistas(mkv) < max(pistas):
         return None
     m = [energia_pista(mkv, p, t0, dur, ventana) for p in pistas]
     n = min(len(e) for e in m)
@@ -327,7 +432,8 @@ def filtro(plan: dict, con_titulo: bool, cta_input: int | None = None) -> str:
         en = "+".join(f"between(t,{s['t0']:.2f},{s['t1']:.2f})" for s in plan["segs"] if s["cam"] == i)
         g.append(f"[{base}][t{i}]overlay=0:0:enable='{en}'[o{i}]")
         base = f"o{i}"
-    g.append(f"[{base}][bot]vstack,drawbox=x=0:y={TOP_H - 4}:w={OUT_W}:h=8:color={ROJO}:t=fill[st]")
+    color = "0x%02X%02X%02X" % tuple(getattr(_config(), "EN_VIVO_CTA_COLOR", (0xE3, 0x06, 0x13)))
+    g.append(f"[{base}][bot]vstack,drawbox=x=0:y={TOP_H - 4}:w={OUT_W}:h=8:color={color}:t=fill[st]")
     if cta_input is not None:  # llamado a entrar al programa (cuñas en vivo)
         g.append(f"[st][{cta_input}:v]overlay=0:{CTA_Y}[st2]")
         st = "st2"
