@@ -56,6 +56,7 @@ Deno.serve(async (req: Request) => {
     programa?: string
     modo?: string
     cta?: string
+    instagram_manual?: boolean
   }
   try {
     body = await req.json()
@@ -277,12 +278,17 @@ Deno.serve(async (req: Request) => {
   // Instagram va como historia, no como Reel. Facebook y TikTok no corren.
   const modoHistoria = body.modo === 'historia'
   const publicarYoutubeFlag = programa.youtube.activo
-  const publicarInstagramFlag = programa.instagram.activo
+  // instagram_manual (cuñas en vivo): la API de Instagram no deja poner el sticker de
+  // enlace, así que la historia la sube la persona desde la app (compartir -> Instagram)
+  // con el link copiado. Aquí solo se marca, para que un reintento no la duplique.
+  const instagramManual = modoHistoria && body.instagram_manual === true
+  const publicarInstagramFlag = programa.instagram.activo && !instagramManual
   const publicarFacebookFlag = programa.facebook.activo && !modoHistoria
   const publicarTiktokFlag = programa.tiktokPermitido && Deno.env.get('PUBLICAR_TIKTOK') === 'true' && !modoHistoria
 
   const errores: string[] = []
   const actualizacion: Record<string, unknown> = {}
+  if (instagramManual && !reclamada.instagram_media_id) actualizacion.instagram_media_id = 'historia-manual'
 
   if (publicarYoutubeFlag) {
     try {
@@ -295,7 +301,10 @@ Deno.serve(async (req: Request) => {
         ? descripcionConCapitulo(reclamada.youtube_descripcion || '', reclamada.capitulo)
         : reclamada.youtube_descripcion || ''
       if (modoHistoria && programa.enVivoUrl) {
-        descripcion = descripcionEnVivo(descripcion, lineaEnlace(body.cta))
+        descripcion = descripcionEnVivo(
+          descripcion,
+          lineaEnlace(body.cta, { vivo: programa.enVivoUrl, suscribirse: programa.suscribirseUrl ?? programa.enVivoUrl }),
+        )
       }
       await publicarYoutube(
         reclamada.youtube_video_id,

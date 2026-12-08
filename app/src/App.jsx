@@ -8,7 +8,8 @@ import ReviewerGate from './components/ReviewerGate'
 import ClipCard from './components/ClipCard'
 import HistoryCard from './components/HistoryCard'
 import CunaVivoCard from './components/CunaVivoCard'
-import { esCunaVivo } from './lib/cunaVivo'
+import CompartirHistoriaCard from './components/CompartirHistoriaCard'
+import { esCunaVivo, leerPorCompartir, guardarPorCompartir } from './lib/cunaVivo'
 import CapituloFiltro from './components/CapituloFiltro'
 import { TODOS, filtrarPorCapitulo } from './lib/capitulo'
 
@@ -67,6 +68,11 @@ function App() {
   const [historyClips, setHistoryClips] = useState([])
   const [reservaClips, setReservaClips] = useState([])
   const [publishedClips, setPublishedClips] = useState([])
+  // Cuñas ya publicadas en YouTube cuya historia de Instagram (con enlace) falta
+  // compartir a mano. Se guarda en sessionStorage: al volver de Instagram el
+  // navegador puede recargar la página.
+  const [porCompartir, setPorCompartir] = useState(leerPorCompartir)
+  useEffect(() => guardarPorCompartir(porCompartir), [porCompartir])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -370,7 +376,10 @@ function App() {
   }
 
   // Cuña en vivo: aprobar y publicar como historia en un solo toque.
-  async function handlePublicarHistoria(id, pin, cta) {
+  // instagramManual: la historia de Instagram la sube la persona (sticker de enlace,
+  // que la API no permite); la tarjeta se queda abierta para compartir y se cierra
+  // con handleTerminarHistoria.
+  async function handlePublicarHistoria(id, pin, cta, instagramManual = false) {
     const { error: updateError } = await supabase
       .from('clips')
       .update({ estado: 'aprobado', revisado_por: reviewer, revisado_en: new Date().toISOString() })
@@ -378,7 +387,7 @@ function App() {
       .eq('publicado', false)
     if (updateError) throw updateError
     const { error: invokeError } = await supabase.functions.invoke(PROGRAMA.funcionPublicar, {
-      body: { clip_id: id, pin, modo: 'historia', cta, programa: PROGRAMA.id },
+      body: { clip_id: id, pin, modo: 'historia', cta, programa: PROGRAMA.id, instagram_manual: instagramManual },
     })
     if (invokeError) {
       let mensaje = invokeError.message
@@ -392,7 +401,20 @@ function App() {
       }
       throw new Error(mensaje)
     }
+    if (instagramManual) {
+      const clip = pendingClips.find((c) => c.id === id)
+      if (clip) {
+        setPorCompartir((prev) => [
+          ...prev.filter((c) => c.id !== id),
+          { id, video_url: clip.video_url, titulo: clip.titulo ?? '' },
+        ])
+      }
+    }
     setPendingClips((prev) => prev.filter((c) => c.id !== id))
+  }
+
+  function handleTerminarHistoria(id) {
+    setPorCompartir((prev) => prev.filter((c) => c.id !== id))
   }
 
   async function handleDescartarVivo(clip) {
@@ -606,6 +628,11 @@ function App() {
             <p className="text-sm text-muted-foreground mt-1">Todo revisado por ahora.</p>
           </div>
         )}
+
+        {tab === 'pendientes' &&
+          porCompartir.map((clip) => (
+            <CompartirHistoriaCard key={`compartir-${clip.id}`} clip={clip} onTerminar={handleTerminarHistoria} />
+          ))}
 
         {!loading && !error && tab === 'pendientes' &&
           pendingClips.filter(esCunaVivo).map((clip) => (

@@ -25,8 +25,16 @@ export const EN_VIVO_URL = 'https://www.youtube.com/@rayandoelcda/live'
 export const SUSCRIBIRSE_URL = 'https://www.youtube.com/@rayandoelcda?sub_confirmation=1'
 const PREFIJOS_ENLACE = ['🔴 Míralo EN VIVO', '🔔 Suscríbete al canal']
 
-export function lineaEnlace(cta: string | undefined): string {
-  return cta === 'canal' ? `🔔 Suscríbete al canal: ${SUSCRIBIRSE_URL}` : `🔴 Míralo EN VIVO ahora: ${EN_VIVO_URL}`
+// YouTube no deja clickear links en Shorts (ni descripción ni comentarios). Mientras el
+// canal transmite, su logo en el Short muestra el anillo «EN VIVO» y lleva directo al
+// vivo: por eso la línea invita a tocar el logo y deja el link escrito de respaldo.
+export function lineaEnlace(
+  cta: string | undefined,
+  urls: { vivo: string; suscribirse: string } = { vivo: EN_VIVO_URL, suscribirse: SUSCRIBIRSE_URL },
+): string {
+  return cta === 'canal'
+    ? `🔔 Suscríbete al canal: ${urls.suscribirse}`
+    : `🔴 Míralo EN VIVO ahora: toca el logo del canal · ${urls.vivo}`
 }
 
 export function descripcionEnVivo(descripcion: string, linea: string): string {

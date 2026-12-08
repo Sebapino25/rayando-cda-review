@@ -18,6 +18,8 @@ const PROGRAMAS = {
     marcaManual: false, // botón "Ya lo publiqué" para marcar sin publicar por API
     limpiezaAutomatica: true, // limpiar_clips.py borra la reserva a los RESERVA_DIAS
     guia: true,
+    // cuñas en vivo: link del sticker de la historia de Instagram (se pega a mano)
+    enVivoUrl: 'https://www.youtube.com/@rayandoelcda/live',
   },
   spa: {
     id: 'spa',
@@ -35,6 +37,7 @@ const PROGRAMAS = {
     marcaManual: true, // se mantiene "Ya lo publiqué" por si algo se sube a mano
     limpiezaAutomatica: false, // la reserva (Antiguas) se guarda hasta que se publique
     guia: false,
+    enVivoUrl: 'https://www.youtube.com/channel/UCetzYersvsFAAeu26R7kL9g/live',
   },
 }
 

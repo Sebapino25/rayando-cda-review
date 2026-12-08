@@ -29,10 +29,19 @@ Deno.test('descripción vacía queda solo con el cierre', () => {
 Deno.test('descripcionEnVivo pone el link arriba una sola vez y cambia vivo por canal', () => {
   const vivo = lineaEnlace(undefined)
   const una = descripcionEnVivo('Texto\n\nDel capítulo 86 de Rayando el CDA\n#RECDA86', vivo)
-  assertEquals(una.split('\n')[0], '🔴 Míralo EN VIVO ahora: https://www.youtube.com/@rayandoelcda/live')
+  assertEquals(una.split('\n')[0], '🔴 Míralo EN VIVO ahora: toca el logo del canal · https://www.youtube.com/@rayandoelcda/live')
   assertEquals(descripcionEnVivo(una, vivo), una)
   const canal = descripcionEnVivo(una, lineaEnlace('canal'))
   assertEquals(canal.split('\n')[0], '🔔 Suscríbete al canal: https://www.youtube.com/@rayandoelcda?sub_confirmation=1')
   assertEquals(canal.includes('/live'), false)
   assertEquals(descripcionEnVivo('', vivo), vivo)
+})
+
+Deno.test('lineaEnlace usa los links del programa (SPA)', () => {
+  const urls = {
+    vivo: 'https://www.youtube.com/channel/UCetzYersvsFAAeu26R7kL9g/live',
+    suscribirse: 'https://www.youtube.com/channel/UCetzYersvsFAAeu26R7kL9g?sub_confirmation=1',
+  }
+  assertEquals(lineaEnlace(undefined, urls).endsWith('UCetzYersvsFAAeu26R7kL9g/live'), true)
+  assertEquals(lineaEnlace('canal', urls).includes('@rayandoelcda'), false)
 })

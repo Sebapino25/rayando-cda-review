@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Broadcast, CheckCircle, SpinnerGap, X } from '@phosphor-icons/react'
 import ReproductorClip from './ReproductorClip'
-import { MARCA_PREVIA, MARCA_VIVO, esPrevia } from '../lib/cunaVivo'
+import { MARCA_PREVIA, MARCA_VIVO, esPrevia, guardarInstagramManual, leerInstagramManual } from '../lib/cunaVivo'
 
 // Cuñas cortadas durante el programa (pipeline/en_vivo.py). Se publican como
 // historia: YouTube Short público + historia de Instagram, sin copy largo.
@@ -30,6 +30,7 @@ export default function CunaVivoCard({ clip, onPublicarHistoria, onDescartar }) 
   const [publicando, setPublicando] = useState(false)
   const [descartando, setDescartando] = useState(false)
   const [error, setError] = useState('')
+  const [igManual, setIgManual] = useState(leerInstagramManual)
   const previa = esPrevia(clip)
   const razon = (clip.razon ?? '').slice(MARCA_VIVO.length).trim().replace(MARCA_PREVIA, '').trim()
 
@@ -38,7 +39,7 @@ export default function CunaVivoCard({ clip, onPublicarHistoria, onDescartar }) 
     setError('')
     try {
       guardarPin(pin)
-      await onPublicarHistoria(clip.id, pin, previa ? 'canal' : 'vivo')
+      await onPublicarHistoria(clip.id, pin, previa ? 'canal' : 'vivo', igManual)
     } catch (err) {
       setError(err.message || 'No se pudo publicar. Prueba de nuevo.')
       setConfirmando(false)
@@ -89,8 +90,24 @@ export default function CunaVivoCard({ clip, onPublicarHistoria, onDescartar }) 
           </span>
           YouTube Shorts (pasa a público) e historia de Instagram.
           <span className="block mt-1 text-muted-foreground">
-            Link en el Short: {previa ? 'suscribirse al canal' : 'transmisión en vivo'}.
+            Link en el Short: {previa ? 'suscribirse al canal' : 'transmisión en vivo'} (YouTube no lo deja
+            clickeable; mientras transmiten, el logo del canal en el Short lleva al vivo).
           </span>
+          <label className="flex items-start gap-2 mt-2 cursor-pointer">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4"
+              checked={igManual}
+              onChange={(e) => {
+                setIgManual(e.target.checked)
+                guardarInstagramManual(e.target.checked)
+              }}
+            />
+            <span>
+              Instagram con enlace clickeable: la historia la subes tú desde el celular (te guío, son 4 toques).
+              Sin marcar, Instagram la publica sola pero sin enlace.
+            </span>
+          </label>
           {clip.youtube_titulo && (
             <span className="block mt-1 text-muted-foreground">Título en YouTube: {clip.youtube_titulo}</span>
           )}

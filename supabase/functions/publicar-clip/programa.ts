@@ -42,6 +42,7 @@ export interface ProgramaPublicacion {
   // Link al programa en vivo: encabeza la descripción de las cuñas en vivo
   // (modo historia), para que quien vea el Short entre al programa.
   enVivoUrl?: string
+  suscribirseUrl?: string
 }
 
 type Env = (nombre: string) => string | undefined
@@ -83,6 +84,8 @@ export function configPrograma(id: ProgramaId, env: Env = (n) => Deno.env.get(n)
       },
       tiktokPermitido: false,
       usaCapitulo: false,
+      enVivoUrl: 'https://www.youtube.com/channel/UCetzYersvsFAAeu26R7kL9g/live',
+      suscribirseUrl: 'https://www.youtube.com/channel/UCetzYersvsFAAeu26R7kL9g?sub_confirmation=1',
     }
   }
   return {
@@ -113,6 +116,7 @@ export function configPrograma(id: ProgramaId, env: Env = (n) => Deno.env.get(n)
     tiktokPermitido: true,
     usaCapitulo: true,
     enVivoUrl: 'https://www.youtube.com/@rayandoelcda/live',
+    suscribirseUrl: 'https://www.youtube.com/@rayandoelcda?sub_confirmation=1',
   }
 }
 
