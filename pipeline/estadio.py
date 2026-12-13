@@ -710,6 +710,91 @@ def procesar_fuente(src: Path, marcas: list[str], sin_subir: bool) -> dict:
     return resultado
 
 
+# ---------------------------------------------------------------- correcciones desde la app
+def _cliente_programa(marca: str):
+    """Supabase del programa (corre en un proceso propio: config se carga según PROGRAMA)."""
+    os.environ["PROGRAMA"] = marca
+    import config  # noqa: F401
+    import publicar
+    from dotenv import load_dotenv
+    load_dotenv(AQUI / ".env")
+    if marca != "rayando":
+        load_dotenv(AQUI / f".env.{marca}", override=True)
+    return config, publicar
+
+
+def _correcciones(marca: str) -> None:
+    """Imprime los clips del estadio de hoy que alguien mandó a corregir desde la app."""
+    config, publicar = _cliente_programa(marca)
+    sb = publicar.get_supabase_client()
+    filas = (sb.table(config.SUPABASE_TABLE).select("id,comentarios_video")
+             .eq("estado", "correccion_video").eq("semana", SEMANA).like("razon", f"{RAZON_MARCA}%").execute().data)
+    print(json.dumps(filas, ensure_ascii=False))
+
+
+def interpretar_correccion(pedido: str, titulo: str) -> dict:
+    """Pasa el pedido en texto libre a cambios concretos que el PC sabe hacer."""
+    import anthropic
+    from dotenv import load_dotenv
+    load_dotenv(AQUI / ".env")
+    txt = anthropic.Anthropic().messages.create(model=MODELO_IA, max_tokens=300, messages=[{"role": "user", "content": (
+        f"Un clip vertical para Instagram tiene el título «{titulo}» quemado abajo y subtítulos de lo que se dice. "
+        f"Quien lo revisó pidió: «{pedido}»\n\n"
+        "Sé hacer solo esto: cambiar el título y sacar o dejar los subtítulos. La música que suena viene del "
+        "lugar mezclada con el ambiente: no la puedo bajar por separado. Responde SOLO un JSON:\n"
+        '{"titulo": "el título nuevo EXACTO si lo pidió textual, si no \\"\\"", '
+        '"subtitulos": true o false (false si pidió sacarlos; si no dijo nada, true), '
+        '"bajar_audio": true si pidió bajar la música o el volumen, '
+        '"no_se_puede": "lo que pidió y no sé hacer, o \\"\\""}')}]).content
+    t = "".join(b.text for b in txt if getattr(b, "type", "") == "text")
+    j = json.loads(re.search(r"\{.*\}", t, re.S).group(0))
+    return {"titulo": str(j.get("titulo") or "").strip().upper().replace("--", "-")[:30],
+            "subtitulos": bool(j.get("subtitulos", True)), "bajar_audio": bool(j.get("bajar_audio")),
+            "no_se_puede": str(j.get("no_se_puede") or "")}
+
+
+def corregir(marca: str, clip_id: str) -> dict:
+    """Aplica un pedido de corrección de la app a un momento del estadio y lo devuelve a Pendientes."""
+    config, publicar = _cliente_programa(marca)
+    sb = publicar.get_supabase_client()
+    fila = sb.table(config.SUPABASE_TABLE).select("*").eq("id", clip_id).single().execute().data
+    pedido = fila.get("comentarios_video") or ""
+    nombre = Path(fila["video_url"].split("?")[0]).stem            # <marca>-<HHMM>-<clave>[-cN]
+    nombre = re.sub(r"-c\d+$", "", nombre)
+    m = re.match(rf"^{marca}-\d{{4}}-(.+)$", nombre)
+    carpeta = TRABAJO / "fuentes" / (m.group(1) if m else "")
+    base = carpeta / "base.mov"
+    if not m or not base.exists():
+        raise RuntimeError(f"no encuentro el material de {nombre} (¿es un resumen?): se corrige a mano")
+    cambio = interpretar_correccion(pedido, fila.get("titulo") or "")
+    log(f"  corrección {marca}/{nombre}: «{pedido[:120]}» -> {cambio}")
+    titulo = cambio["titulo"] or fila.get("titulo") or "FINAL COPA CHILE"
+    dur = probe(base)["dur"]
+    palabras = json.loads((carpeta / "palabras.json").read_text(encoding="utf-8")) if (carpeta / "palabras.json").exists() else []
+    subs = frases(palabras) if cambio["subtitulos"] and len(palabras) >= 4 else []
+    n = len(list(carpeta.glob(f"{marca}-*-c*.mp4"))) + 1
+    ass = carpeta / f"textos-{marca}-c{n}.ass"
+    escribir_ass(marca, titulo, subs, dur, caras_abajo(base, dur), ass)
+    audio = None   # la música del lugar viene mezclada con el ambiente: no se puede bajar por separado
+    out = carpeta / f"{nombre}-c{n}.mp4"
+    render_final(base, marca, ass, out, audio=audio)
+    portada = carpeta / f"portada-{marca}-c{n}.jpg"
+    ff(["-ss", f"{min(1.5, dur / 2):.2f}", "-i", str(out), "-frames:v", "1", "-q:v", "3", str(portada)])
+    ruta = f"estadio-{FECHA}/{nombre}-c{n}"
+    portada_url = publicar.subir_portada_storage(portada, f"{ruta}.jpg")
+    video_url = publicar.subir_video_storage(out, f"{ruta}.mp4")
+    campos = {"titulo": titulo, "video_url": video_url, "estado": "pendiente", "revisado_por": None,
+              "revisado_en": None, "comentarios_video": None}
+    if portada_url:
+        campos["portada_url"] = portada_url
+    publicar.actualizar_clip_supabase(clip_id, campos)
+    try:
+        shutil.copy2(out, LISTOS[marca] / f"{dt.datetime.now():%H%M} {titulo[:40].replace('/', '-')} (corregido).mp4")
+    except OSError:
+        pass
+    return {"id": clip_id, "titulo": titulo, **cambio}
+
+
 # ---------------------------------------------------------------- resúmenes
 def armar_resumen(marca: str, fase: str, fuentes: list[str], sin_subir: bool) -> dict:
     """Montaje de 45 a 58 s con lo más intenso de cada clip y título de la fase. Sin música (13 dic,
@@ -825,6 +910,7 @@ def vigilar(inicio: str, sin_subir: bool) -> None:
         fut = pool.submit(tarea)
         en_curso[clave] = (fut, al_terminar)
 
+    ultimo_corr = 0.0
     while True:
         try:
             # 1) videos nuevos
@@ -857,6 +943,31 @@ def vigilar(inicio: str, sin_subir: bool) -> None:
                                                        "error": (r.stdout + r.stderr)[-1500:]}
                             log(f"ERROR en {clave}: {(r.stdout + r.stderr)[-600:]}")
                     lanzar(clave, ["fuente", str(f), "--marcas", ",".join(marcas), "--json", *extra], fin_fuente)
+
+            # 1b) correcciones pedidas desde la app (cada 30 s)
+            if not sin_subir and time.time() - ultimo_corr >= 30:
+                ultimo_corr = time.time()
+                for marca in ("rayando", "spa"):
+                    r = subprocess.run([PY, str(AQUI / "estadio.py"), "_correcciones", "--marca", marca], cwd=AQUI,
+                                       capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                       env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+                    try:
+                        filas = json.loads(r.stdout.strip().splitlines()[-1])
+                    except Exception:  # noqa: BLE001
+                        log(f"No pude leer correcciones de {marca}: {(r.stdout + r.stderr)[-300:]}")
+                        filas = []
+                    hechas = est.d.setdefault("correcciones", {})
+                    for fila in filas:
+                        clave = f"corr/{marca}/{fila['id']}/{hash(fila.get('comentarios_video') or '') & 0xffffff:x}"
+                        if clave in hechas or clave in en_curso:
+                            continue
+                        log(f"Corrección pedida en {marca}: «{(fila.get('comentarios_video') or '')[:100]}»")
+
+                        def fin_corr(r, clave=clave):
+                            hechas[clave] = r.returncode == 0
+                            log(("Corregido: " if r.returncode == 0 else "ERROR corrigiendo ") + clave +
+                                ("" if r.returncode == 0 else f": {(r.stdout + r.stderr)[-500:]}"))
+                        lanzar(clave, ["corregir", fila["id"], "--marca", marca], fin_corr)
 
             # 2) resúmenes: por horario o a pedido (cualquier archivo en «Pedir resumen»)
             ahora = dt.datetime.now()
@@ -919,7 +1030,7 @@ def main() -> None:
     except Exception:  # noqa: BLE001
         pass
     ap = argparse.ArgumentParser()
-    ap.add_argument("comando", choices=["preparar", "vigilar", "fuente", "resumen", "_subir", "_aprobados"])
+    ap.add_argument("comando", choices=["preparar", "vigilar", "fuente", "resumen", "_subir", "_aprobados", "_correcciones", "corregir"])
     ap.add_argument("ruta", nargs="?")
     ap.add_argument("--marcas", default="rayando,spa")
     ap.add_argument("--marca")
@@ -940,6 +1051,10 @@ def main() -> None:
         fuentes = [x for x in a.fuentes.split(",") if x] or sorted(
             p.name for p in (TRABAJO / "fuentes").iterdir() if (p / "base.mov").exists())
         print(json.dumps(armar_resumen(a.marca, a.fase, fuentes, a.sin_subir), ensure_ascii=False))
+    elif a.comando == "_correcciones":
+        _correcciones(a.marca)
+    elif a.comando == "corregir":
+        print(json.dumps(corregir(a.marca, a.ruta), ensure_ascii=False))
     elif a.comando == "_aprobados":
         _aprobados(a.ruta.split(","))
     elif a.comando == "_subir":
