@@ -529,7 +529,7 @@ def render_final(base: Path, marca: str, ass: Path, out: Path, audio: Path | Non
     entrada_audio = ["-i", str(audio)] if audio else []
     mapa_audio = "2:a" if audio else "0:a"
     ff(["-i", str(base), "-i", str(lg), *entrada_audio, "-filter_complex", fc, "-map", "[v]", "-map", mapa_audio,
-        "-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "21", "-b:v", "0", "-maxrate", "8M", "-bufsize", "16M",
+        "-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "23", "-b:v", "0", "-maxrate", "4500k", "-bufsize", "9M",
         "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest", "-movflags", "+faststart", str(out)])
 
