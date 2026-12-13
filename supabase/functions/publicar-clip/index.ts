@@ -277,7 +277,10 @@ Deno.serve(async (req: Request) => {
   // modo 'historia' (cuñas en vivo): YouTube pasa a público como Short y en
   // Instagram va como historia, no como Reel. Facebook y TikTok no corren.
   const modoHistoria = body.modo === 'historia'
-  const publicarYoutubeFlag = programa.youtube.activo
+  // Clips del estadio (pipeline/estadio.py): no pasan por YouTube (cuota de ~6 subidas al
+  // día por canal). Sin youtube_video_id se publican solo en Instagram y Facebook.
+  const sinYoutubeEstadio = (reclamada.razon ?? '').startsWith('[ESTADIO]') && !reclamada.youtube_video_id
+  const publicarYoutubeFlag = programa.youtube.activo && !sinYoutubeEstadio
   // instagram_manual (cuñas en vivo): la API de Instagram no deja poner el sticker de
   // enlace, así que la historia la sube la persona desde la app (compartir -> Instagram)
   // con el link copiado. Aquí solo se marca, para que un reintento no la duplique.
