@@ -180,14 +180,20 @@ def preparar() -> None:
     if not leeme.exists():
         leeme.write_text(
             "FINAL COPA CHILE, U vs Colo-Colo (13 dic)\n\n"
-            "1. Graba clips cortos (10 a 40 s), en vertical y en 1080p (no 4K).\n"
+            "1. Graba clips cortos (10 a 40 s), en HORIZONTAL y en 1080p (no 4K).\n"
+            "   Excepción: si alguien habla a cámara para un short, en vertical.\n"
             "2. Súbelos desde la app de Drive:\n"
-            "   - «Subir aquí · Rayando»: lo de la U.\n"
-            "   - «Subir aquí · SPA»: lo de Siempre Pasa Algo (los dos equipos).\n"
-            "3. Cada video es un momento: el PC le pone logo, título y subtítulos y lo deja\n"
-            "   pendiente en la app de La Herramienta para aprobarlo y publicarlo.\n"
-            "4. ¿Resumen fuera de horario? Sube cualquier foto a «Pedir resumen».\n"
-            "5. No grabes la pantalla del estadio ni la transmisión de TV.\n"
+            "   - «Subir aquí · Rayando»: lo de la U (René, Cristian, Seba).\n"
+            "   - «Subir aquí · SPA»: lo de Siempre Pasa Algo, los dos equipos (Cristian,\n"
+            "     Seba y Samuel con lo que le llegue de otras partes).\n"
+            "   Lo que se sube a Rayando también llega a SPA: no lo subas dos veces.\n"
+            "3. Cada video es un momento: el PC lo pasa a vertical, le pone logo, título y\n"
+            "   subtítulos y lo deja pendiente en la app de La Herramienta para aprobarlo\n"
+            "   y publicarlo. Rayando aprueba desde el estadio; SPA lo aprueba Samuel.\n"
+            "4. Resúmenes automáticos a las 17:40, 18:52 y 20:05. ¿Uno extra? Sube\n"
+            "   cualquier foto a «Pedir resumen».\n"
+            "5. No grabes la pantalla del estadio ni la transmisión de TV, y ojo con\n"
+            "   niños en primer plano.\n"
             "Los videos editados también quedan en «Listos · Rayando» y «Listos · SPA».\n",
             encoding="utf-8")
     log(f"Carpetas listas en {DRIVE}")
