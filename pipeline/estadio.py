@@ -370,6 +370,47 @@ def equipo_ia(transcripcion: str, imagenes: list[Path]) -> str:
         return "neutro"
 
 
+def foco_ia(src: Path, t0: float, dur: float, transcripcion: str, carpeta: Path) -> float | None:
+    """Centro horizontal (0 a 1) del recorte vertical: la IA mira el cuadro horizontal completo y lo
+    que se dice, y busca a la persona de la que se habla (un jugador va con ropa deportiva o recién
+    salido del camarín). None si no hay foco claro: entonces se usa el centro."""
+    import base64
+    try:
+        import anthropic
+        from dotenv import load_dotenv
+        load_dotenv(AQUI / ".env")
+        contenido = []
+        for i, f in enumerate((0.25, 0.5, 0.75)):
+            p = carpeta / f"horizontal{i}.jpg"
+            ff(["-ss", f"{t0 + dur * f:.2f}", "-i", str(src), "-frames:v", "1", "-vf", "scale=960:-2",
+                "-q:v", "4", str(p)])
+            contenido.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                                          "data": base64.b64encode(p.read_bytes()).decode()}})
+        contenido.append({"type": "text", "text": (
+            "Tres cuadros de un clip horizontal grabado con el celular en un estadio de fútbol. "
+            "Hay que recortarlo a vertical (una franja de un tercio del ancho), así que necesito saber "
+            "dónde está el protagonista.\n"
+            f"Lo que se oye (puede venir vacío o con errores): «{transcripcion[:1200]}»\n\n"
+            "El protagonista es la persona o cosa de la que se habla. Si se nombra a alguien (por ejemplo "
+            "un jugador), búscalo: un futbolista va con ropa deportiva, buzo del club o recién salido del "
+            "camarín, no es un hincha cualquiera que pasa cerca de la cámara. Si no se habla de nadie, el "
+            "protagonista es lo que la cámara sigue. Quien graba suele dejarlo al medio.\n"
+            "Responde SOLO un JSON: {\"x\": número de 0 a 1 con el centro horizontal del protagonista "
+            "(0 izquierda, 1 derecha), o null si no hay uno claro}")})
+        r = anthropic.Anthropic().messages.create(model=MODELO_IA, max_tokens=60,
+                                                  messages=[{"role": "user", "content": contenido}])
+        txt = "".join(b.text for b in r.content if getattr(b, "type", "") == "text")
+        x = json.loads(re.search(r"\{.*\}", txt, re.S).group(0)).get("x")
+        if x is None:
+            return None
+        x = float(x)
+        log(f"  foco de la IA: x={x:.2f}")
+        return min(1.0, max(0.0, x))
+    except Exception as e:  # noqa: BLE001
+        log(f"  IA sin foco ({e}); recorte al centro")
+        return None
+
+
 # ---------------------------------------------------------------- render
 def centro_recorte(src: Path, info: dict, t0: float, dur: float) -> float:
     """Centro horizontal (0 a 1) del recorte vertical de un video horizontal: la mediana
@@ -403,7 +444,8 @@ def centro_recorte(src: Path, info: dict, t0: float, dur: float) -> float:
     return centros[len(centros) // 2]
 
 
-def base_vertical(src: Path, info: dict, t0: float, dur: float, out: Path) -> None:
+def base_vertical(src: Path, info: dict, t0: float, dur: float, out: Path, transcripcion: str = "",
+                  carpeta: Path | None = None) -> None:
     """Vertical 1080x1920 sin textos, audio a -14 LUFS. Horizontal: recorte sobre las caras
     (ESTADIO_HORIZONTAL=difuminado vuelve al cuadro entero sobre fondo difuminado)."""
     vertical = info["h"] >= info["w"] * 1.2
@@ -414,7 +456,9 @@ def base_vertical(src: Path, info: dict, t0: float, dur: float, out: Path) -> No
     elif os.environ.get("ESTADIO_HORIZONTAL", "recorte") == "recorte":
         # Recorte vertical fijo sobre las caras: se usa una franja de 9:16 del cuadro y se
         # agranda (en 1080p, casi el doble). Un enfoque suave compensa algo de esa pérdida.
-        cx = centro_recorte(src, info, t0, dur)
+        cx = foco_ia(src, t0, dur, transcripcion, carpeta or out.parent)
+        if cx is None:
+            cx = 0.5   # el equipo graba con el protagonista al medio
         fc = (f"[0:v]crop=trunc(ih*9/16/2)*2:ih:"
               f"'max(0,min(iw-ow,{cx:.4f}*iw-ow/2))':0,"
               f"scale={W}:{H}:flags=lanczos,unsharp=5:5:0.5:5:5:0,"
@@ -610,20 +654,23 @@ def procesar_fuente(src: Path, marcas: list[str], sin_subir: bool) -> dict:
     if dur > MAX_MOMENTO:
         t0 = mejor_ventana(local, dur, VENTANA_MOMENTO)
         dur = VENTANA_MOMENTO
-    base = carpeta / "base.mov"
-    if not base.exists():
-        base_vertical(local, info, t0, dur, base)
-    dur = probe(base)["dur"]
+    # la transcripción va antes del recorte: la IA la usa para saber de quién se habla
     trans_p = carpeta / "palabras.json"
     if trans_p.exists():
         palabras = json.loads(trans_p.read_text(encoding="utf-8"))
-    else:
+    elif info["audio"]:
         wav = carpeta / "voz.wav"
-        ff(["-i", str(base), "-vn", "-ac", "1", "-ar", "16000", str(wav)])
-        palabras = transcribir(wav) if info["audio"] else []
+        ff(["-ss", f"{t0:.3f}", "-t", f"{dur:.3f}", "-i", str(local), "-vn", "-ac", "1", "-ar", "16000", str(wav)])
+        palabras = transcribir(wav)
         trans_p.write_text(json.dumps(palabras, ensure_ascii=False), encoding="utf-8")
+    else:
+        palabras = []
     subs = frases(palabras) if len(palabras) >= 4 else []
     transcripcion = " ".join(p["p"] for p in palabras)
+    base = carpeta / "base.mov"
+    if not base.exists():
+        base_vertical(local, info, t0, dur, base, transcripcion, carpeta)
+    dur = probe(base)["dur"]
     arriba = caras_abajo(base, dur)
     imgs = cuadros(base, dur, carpeta)
     resultado = {"fuente": str(src), "clave": clave, "dur": dur, "subtitulos": bool(subs), "texto_arriba": arriba,
