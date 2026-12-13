@@ -712,7 +712,8 @@ def procesar_fuente(src: Path, marcas: list[str], sin_subir: bool) -> dict:
 
 # ---------------------------------------------------------------- resúmenes
 def armar_resumen(marca: str, fase: str, fuentes: list[str], sin_subir: bool) -> dict:
-    """Montaje de 45 a 58 s con lo más intenso de cada clip, música abajo y título de la fase."""
+    """Montaje de 45 a 58 s con lo más intenso de cada clip y título de la fase. Sin música (13 dic,
+    decisión de Seba): solo el sonido ambiente y lo que se dice, que pesa más y no trae líos de derechos."""
     import numpy as np
     bases = []
     for clave in fuentes:
@@ -733,7 +734,8 @@ def armar_resumen(marca: str, fase: str, fuentes: list[str], sin_subir: bool) ->
         t0 = mejor_ventana(b, d, l)
         p = carpeta / f"p{i:02d}.mov"
         ff(["-ss", f"{t0:.3f}", "-t", f"{l:.3f}", "-i", str(b), "-c:v", "h264_nvenc", "-preset", "p5", "-cq", "19",
-            "-r", str(FPS), "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", str(p)])
+            "-r", str(FPS), "-af", f"afade=t=in:d=0.06,afade=t=out:st={max(0, l - 0.06):.3f}:d=0.06",
+            "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", str(p)])
         partes.append(p)
     n = len(partes)
     entradas = sum([["-i", str(p)] for p in partes], [])
@@ -742,12 +744,8 @@ def armar_resumen(marca: str, fase: str, fuentes: list[str], sin_subir: bool) ->
     ff([*entradas, "-filter_complex", fc, "-map", "[v]", "-map", "[a]", "-c:v", "h264_nvenc", "-preset", "p5",
         "-cq", "19", "-c:a", "pcm_f32le", str(montaje)])
     total = probe(montaje)["dur"]
-    musica = MARCAS[marca]["musica"]
-    mezcla = carpeta / "audio.wav"
-    ff(["-i", str(montaje), "-ss", "2.3", "-i", str(musica), "-filter_complex",
-        f"[0:a]volume=0.55[amb];[1:a]atrim=0:{total:.3f},asetpts=PTS-STARTPTS,volume=0.6,"
-        f"afade=t=out:st={max(0, total - 1.5):.3f}:d=1.5[mus];[amb][mus]amix=inputs=2:normalize=0,"
-        f"loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000",
+    mezcla = carpeta / "audio.wav"   # solo ambiente, sin música
+    ff(["-i", str(montaje), "-af", "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000",
         "-t", f"{total:.3f}", "-c:a", "pcm_f32le", str(mezcla)])
     titulo = TITULOS_RESUMEN.get(fase, TITULOS_RESUMEN["pedido"])
     imgs = cuadros(montaje, total, carpeta)
