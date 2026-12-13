@@ -44,10 +44,12 @@ FECHA = os.environ.get("ESTADIO_FECHA", "2026-12-13")
 SEMANA = os.environ.get("ESTADIO_SEMANA", FECHA)   # columna semana de clips (fecha); pruebas: una fecha vieja
 RAZON_MARCA = "[ESTADIO]"  # la app y publicar-clip reconocen los clips del estadio por esta marca
 
-# Cristian y Seba suben de los dos equipos sin elegir carpeta: va a Rayando y a SPA, y en Rayando
-# se rechaza en la app lo que sea de Colo-Colo. No entra a los resúmenes de Rayando.
-SUBIR = {"rayando": DRIVE / "Subir aquí · Rayando", "spa": DRIVE / "Subir aquí · SPA",
-         "mixto": DRIVE / "Subir aquí · Cristian y Seba"}
+# Una carpeta por persona. René graba solo la U (Rayando y SPA); Samuel manda material de otras
+# partes (solo SPA, nunca Rayando); Cristian y Seba graban a los dos equipos: la IA mira las
+# camisetas y lo de Colo-Colo va solo a SPA (ver equipo_ia).
+SUBIR = {"rene": DRIVE / "Subir aquí · René", "cristian": DRIVE / "Subir aquí · Cristian",
+         "seba": DRIVE / "Subir aquí · Seba", "samuel": DRIVE / "Subir aquí · Samuel"}
+DESTINO = {"rene": ["rayando", "spa"], "cristian": ["auto"], "seba": ["auto"], "samuel": ["spa"]}
 LISTOS = {"rayando": DRIVE / "Listos · Rayando", "spa": DRIVE / "Listos · SPA"}
 PEDIR = DRIVE / "Pedir resumen"
 EXT_VIDEO = {".mp4", ".mov", ".m4v", ".3gp", ".mkv", ".webm", ".avi", ".hevc"}
@@ -185,11 +187,11 @@ def preparar() -> None:
             "FINAL COPA CHILE, U vs Colo-Colo (13 dic)\n\n"
             "1. Graba clips cortos (10 a 40 s), en HORIZONTAL y en 1080p (no 4K).\n"
             "   Excepción: si alguien habla a cámara para un short, en vertical.\n"
-            "2. Súbelos desde la app de Drive:\n"
-            "   - «Subir aquí · Cristian y Seba»: TODO lo que graben, de los dos equipos.\n"
-            "   - «Subir aquí · Rayando»: lo de René (solo la U).\n"
-            "   - «Subir aquí · SPA»: lo que le llegue a Samuel de otras partes.\n"
-            "   Rayando y Cristian y Seba también llegan a SPA: no subas nada dos veces.\n"
+            "2. Cada uno sube TODO lo que grabe a su carpeta, desde la app de Drive:\n"
+            "   «Subir aquí · René», «· Cristian», «· Seba» y «· Samuel».\n"
+            "   No hay que elegir cuenta: el PC mira si el clip es de la U o de Colo-Colo.\n"
+            "   Lo de la U va a Rayando y a SPA; lo de Colo-Colo, solo a SPA. Lo de\n"
+            "   Samuel (material de otras partes) va solo a SPA.\n"
             "3. Cada video es un momento: el PC lo pasa a vertical, le pone logo, título y\n"
             "   subtítulos y lo deja pendiente en la app de La Herramienta para aprobarlo\n"
             "   y publicarlo. Rayando aprueba desde el estadio; SPA lo aprueba Samuel.\n"
@@ -334,6 +336,38 @@ def textos_ia(marca: str, transcripcion: str, imagenes: list[Path], resumen: boo
     except Exception as e:  # noqa: BLE001
         log(f"  IA sin respuesta ({e}); título de respaldo")
         return respaldo
+
+
+def equipo_ia(transcripcion: str, imagenes: list[Path]) -> str:
+    """¿De qué hinchada o equipo es el clip? 'u', 'colo-colo' o 'neutro' (no se sabe, o se ven los dos).
+    Solo 'colo-colo' saca el clip de Rayando: lo dudoso entra y se filtra al aprobar."""
+    import base64
+    try:
+        import anthropic
+        from dotenv import load_dotenv
+        load_dotenv(AQUI / ".env")
+        contenido = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                                  "data": base64.b64encode(p.read_bytes()).decode()}}
+                     for p in imagenes[:3]]
+        contenido.append({"type": "text", "text": (
+            "Cuadros de un clip grabado en la final de la Copa Chile entre la Universidad de Chile "
+            "(camiseta azul, a veces con rojo; hinchas de azul) y Colo-Colo (camiseta blanca con negro; "
+            "hinchas de blanco y negro).\n"
+            f"Lo que se oye (puede venir vacío o con errores): «{transcripcion[:800]}»\n\n"
+            "¿El protagonista del clip es de la U, de Colo-Colo, o no se puede saber? Si se ven los dos "
+            "equipos jugando, o es algo general del estadio, responde neutro. Responde SOLO una palabra: "
+            "u, colo-colo o neutro.")})
+        r = anthropic.Anthropic().messages.create(model=MODELO_IA, max_tokens=10,
+                                                  messages=[{"role": "user", "content": contenido}])
+        txt = "".join(b.text for b in r.content if getattr(b, "type", "") == "text").strip().lower()
+        if "colo" in txt:
+            return "colo-colo"
+        if re.match(r"^\W*u\b", txt):
+            return "u"
+        return "neutro"
+    except Exception as e:  # noqa: BLE001
+        log(f"  IA no clasificó el equipo ({e}); queda neutro")
+        return "neutro"
 
 
 # ---------------------------------------------------------------- render
@@ -594,6 +628,10 @@ def procesar_fuente(src: Path, marcas: list[str], sin_subir: bool) -> dict:
     imgs = cuadros(base, dur, carpeta)
     resultado = {"fuente": str(src), "clave": clave, "dur": dur, "subtitulos": bool(subs), "texto_arriba": arriba,
                  "marcas": {}}
+    if "auto" in marcas:   # Cristian y Seba: Colo-Colo va solo a SPA
+        resultado["equipo"] = equipo_ia(transcripcion, imgs)
+        marcas = ["spa"] if resultado["equipo"] == "colo-colo" else ["rayando", "spa"]
+        log(f"  equipo: {resultado['equipo']} -> {', '.join(marcas)}")
     hora = dt.datetime.fromtimestamp(src.stat().st_mtime).strftime("%H%M")
     for marca in marcas:
         txt = textos_ia(marca, transcripcion, imgs)
@@ -756,7 +794,7 @@ def vigilar(inicio: str, sin_subir: bool) -> None:
                     if tamanos.get(clave) != tam:   # espera a que el tamaño se quede quieto
                         tamanos[clave] = tam
                         continue
-                    marcas = ["rayando", "spa"] if marca_origen in ("rayando", "mixto") else ["spa"]
+                    marcas = DESTINO[marca_origen]
                     log(f"Nuevo: {clave} ({tam / 1e6:.0f} MB) -> {', '.join(marcas)}")
                     extra = ["--sin-subir"] if sin_subir else []
 
@@ -765,6 +803,7 @@ def vigilar(inicio: str, sin_subir: bool) -> None:
                         try:
                             res = json.loads(out[-1])
                             est.d["fuentes"][clave] = {"ok": True, "origen": marca_origen, "clave": res["clave"],
+                                                       "equipo": res.get("equipo"),
                                                        "hora": dt.datetime.now().isoformat(timespec="seconds"),
                                                        "segundos": res.get("segundos")}
                             log(f"Listo: {clave} en {res.get('segundos')} s")
@@ -788,11 +827,14 @@ def vigilar(inicio: str, sin_subir: bool) -> None:
             for fase in dict.fromkeys(fases):
                 for marca in ("rayando", "spa"):
                     hechas = {c for r in est.d["resumenes"][marca] for c in r["fuentes"]}
+                    # Rayando: lo de René y, de Cristian y Seba, solo lo que ya se aprobó en Rayando
+                    # (si la IA se equivoca de equipo, una persona ya lo filtró)
                     ok = [v["clave"] for k, v in est.d["fuentes"].items() if v.get("ok")
-                          and (marca == "spa" or v["origen"] == "rayando")]
-                    if marca == "rayando":   # de la carpeta mixta, solo lo aprobado en Rayando
-                        mixtos = [v["clave"] for v in est.d["fuentes"].values() if v.get("ok") and v["origen"] == "mixto"]
-                        ok += sorted(mixtos_aprobados_rayando(mixtos)) if mixtos else []
+                          and (marca == "spa" or v["origen"] == "rene")]
+                    if marca == "rayando":
+                        dudosos = [v["clave"] for v in est.d["fuentes"].values()
+                                   if v.get("ok") and v.get("equipo") in ("u", "neutro")]
+                        ok += sorted(mixtos_aprobados_rayando(dudosos)) if dudosos else []
                     nuevas = [c for c in ok if c not in hechas]
                     if len(nuevas) < 2:
                         log(f"Resumen {marca}/{fase}: sin material nuevo suficiente ({len(nuevas)})")
