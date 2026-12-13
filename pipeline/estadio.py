@@ -44,7 +44,10 @@ FECHA = os.environ.get("ESTADIO_FECHA", "2026-12-13")
 SEMANA = os.environ.get("ESTADIO_SEMANA", FECHA)   # columna semana de clips (fecha); pruebas: una fecha vieja
 RAZON_MARCA = "[ESTADIO]"  # la app y publicar-clip reconocen los clips del estadio por esta marca
 
-SUBIR = {"rayando": DRIVE / "Subir aquí · Rayando", "spa": DRIVE / "Subir aquí · SPA"}
+# «Cristian» sube de los dos equipos sin elegir carpeta: va a Rayando y a SPA, y en Rayando
+# se rechaza en la app lo que sea de Colo-Colo. No entra a los resúmenes de Rayando.
+SUBIR = {"rayando": DRIVE / "Subir aquí · Rayando", "spa": DRIVE / "Subir aquí · SPA",
+         "cristian": DRIVE / "Subir aquí · Cristian"}
 LISTOS = {"rayando": DRIVE / "Listos · Rayando", "spa": DRIVE / "Listos · SPA"}
 PEDIR = DRIVE / "Pedir resumen"
 EXT_VIDEO = {".mp4", ".mov", ".m4v", ".3gp", ".mkv", ".webm", ".avi", ".hevc"}
@@ -183,9 +186,10 @@ def preparar() -> None:
             "1. Graba clips cortos (10 a 40 s), en HORIZONTAL y en 1080p (no 4K).\n"
             "   Excepción: si alguien habla a cámara para un short, en vertical.\n"
             "2. Súbelos desde la app de Drive:\n"
-            "   - «Subir aquí · Rayando»: lo de la U (René, Cristian, Seba).\n"
-            "   - «Subir aquí · SPA»: lo de Siempre Pasa Algo, los dos equipos (Cristian,\n"
-            "     Seba y Samuel con lo que le llegue de otras partes).\n"
+            "   - «Subir aquí · Cristian»: TODO lo que grabe Cristian, de los dos equipos.\n"
+            "   - «Subir aquí · Rayando»: lo de la U (René y Seba).\n"
+            "   - «Subir aquí · SPA»: lo de Siempre Pasa Algo, los dos equipos (Seba y\n"
+            "     Samuel con lo que le llegue de otras partes).\n"
             "   Lo que se sube a Rayando también llega a SPA: no lo subas dos veces.\n"
             "3. Cada video es un momento: el PC lo pasa a vertical, le pone logo, título y\n"
             "   subtítulos y lo deja pendiente en la app de La Herramienta para aprobarlo\n"
@@ -720,7 +724,7 @@ def vigilar(inicio: str, sin_subir: bool) -> None:
                     if tamanos.get(clave) != tam:   # espera a que el tamaño se quede quieto
                         tamanos[clave] = tam
                         continue
-                    marcas = ["rayando", "spa"] if marca_origen == "rayando" else ["spa"]
+                    marcas = ["rayando", "spa"] if marca_origen in ("rayando", "cristian") else ["spa"]
                     log(f"Nuevo: {clave} ({tam / 1e6:.0f} MB) -> {', '.join(marcas)}")
                     extra = ["--sin-subir"] if sin_subir else []
 
