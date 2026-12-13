@@ -328,13 +328,54 @@ def textos_ia(marca: str, transcripcion: str, imagenes: list[Path], resumen: boo
 
 
 # ---------------------------------------------------------------- render
+def centro_recorte(src: Path, info: dict, t0: float, dur: float) -> float:
+    """Centro horizontal (0 a 1) del recorte vertical de un video horizontal: la mediana
+    de las caras grandes que se ven en el clip; sin caras, el centro del cuadro."""
+    try:
+        import cv2
+    except ImportError:
+        return 0.5
+    frontal = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+    perfil = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_profileface.xml")
+    cap = cv2.VideoCapture(str(src))
+    centros = []
+    for f in (0.1, 0.25, 0.4, 0.55, 0.7, 0.85):
+        cap.set(cv2.CAP_PROP_POS_MSEC, (t0 + dur * f) * 1000)
+        ok, img = cap.read()
+        if not ok:
+            continue
+        alto, ancho = img.shape[:2]
+        esc = 960 / ancho if ancho > 960 else 1.0
+        gris = cv2.cvtColor(cv2.resize(img, None, fx=esc, fy=esc) if esc < 1 else img, cv2.COLOR_BGR2GRAY)
+        caras = []
+        for det in (frontal, perfil):
+            caras += [tuple(c) for c in det.detectMultiScale(gris, 1.12, 6, minSize=(40, 40))]
+        if caras:
+            x, y, w, h = max(caras, key=lambda c: c[2] * c[3])   # la cara más grande del cuadro
+            centros.append((x + w / 2) / gris.shape[1])
+    cap.release()
+    if not centros:
+        return 0.5
+    centros.sort()
+    return centros[len(centros) // 2]
+
+
 def base_vertical(src: Path, info: dict, t0: float, dur: float, out: Path) -> None:
-    """Vertical 1080x1920 sin textos, audio a -14 LUFS. Horizontal: centrado con fondo difuminado."""
+    """Vertical 1080x1920 sin textos, audio a -14 LUFS. Horizontal: recorte sobre las caras
+    (ESTADIO_HORIZONTAL=difuminado vuelve al cuadro entero sobre fondo difuminado)."""
     vertical = info["h"] >= info["w"] * 1.2
     if vertical:
         vf = (f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H},"
               f"fps={FPS},format=yuv420p,setsar=1")
         fc = f"[0:v]{vf}[v]"
+    elif os.environ.get("ESTADIO_HORIZONTAL", "recorte") == "recorte":
+        # Recorte vertical fijo sobre las caras: se usa una franja de 9:16 del cuadro y se
+        # agranda (en 1080p, casi el doble). Un enfoque suave compensa algo de esa pérdida.
+        cx = centro_recorte(src, info, t0, dur)
+        fc = (f"[0:v]crop=trunc(ih*9/16/2)*2:ih:"
+              f"'max(0,min(iw-ow,{cx:.4f}*iw-ow/2))':0,"
+              f"scale={W}:{H}:flags=lanczos,unsharp=5:5:0.5:5:5:0,"
+              f"fps={FPS},format=yuv420p,setsar=1[v]")
     else:
         fc = (f"[0:v]split[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
               f"gblur=sigma=30,eq=brightness=-0.08[fondo];[b]scale={W}:-2:flags=lanczos[frente];"
