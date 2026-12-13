@@ -59,7 +59,12 @@ FPS = 30
 ABAJO = 1920 - 1378          # el borde de abajo del título queda justo sobre la franja segura de IG
 LOGO_ANCHO, LOGO_DERECHA, LOGO_ARRIBA = 260, 75, 250
 CORTO = float(os.environ.get("ESTADIO_CORTO", "15"))   # bajo esto, el clip no sale solo
-MAX_MOMENTO = 75.0           # más largo que esto se recorta a la ventana más intensa
+MAX_MOMENTO = 75.0
+
+
+def solo_resumen() -> bool:
+    """13 dic 17:45, Seba: mal internet, no más shorts sueltos; todo el material va solo a los resúmenes."""
+    return (TRABAJO / "solo-resumen").exists()           # más largo que esto se recorta a la ventana más intensa
 VENTANA_MOMENTO = 45.0
 
 MARCAS = {
@@ -681,6 +686,12 @@ def procesar_fuente(src: Path, marcas: list[str], sin_subir: bool) -> dict:
         marcas = ["spa"] if resultado["equipo"] == "colo-colo" else ["rayando", "spa"]
         log(f"  equipo: {resultado['equipo']} -> {', '.join(marcas)}")
     resultado["destino"] = marcas
+    if solo_resumen():
+        resultado["solo_resumen"] = True
+        resultado["segundos"] = round(time.time() - t_ini, 1)
+        log(f"  {dur:.0f} s: guardado para el resumen (sin short suelto)")
+        (carpeta / "resultado.json").write_text(json.dumps(resultado, ensure_ascii=False, indent=1), encoding="utf-8")
+        return resultado
     if dur < CORTO:   # muy corto para salir solo: se junta con otros en un short (ver juntar_cortos)
         resultado["corto"] = True
         resultado["segundos"] = round(time.time() - t_ini, 1)
@@ -1106,7 +1117,7 @@ def vigilar(inicio: str, sin_subir: bool) -> None:
     hoy = dt.datetime.now().date()
     pitazo = dt.datetime.combine(hoy, dt.time(h, m))
     horarios = {"previa": pitazo - dt.timedelta(minutes=20),
-                "entretiempo": pitazo + dt.timedelta(minutes=52),
+                "entretiempo": pitazo + dt.timedelta(minutes=40),   # 18:40: listo para el entretiempo
                 "final": pitazo + dt.timedelta(minutes=125)}
     log(f"Vigilando {DRIVE} (pitazo {inicio}; resúmenes {', '.join(f'{k} {v:%H:%M}' for k, v in horarios.items())})"
         f"{' SIN subir a la app' if sin_subir else ''}")
@@ -1145,6 +1156,7 @@ def vigilar(inicio: str, sin_subir: bool) -> None:
                             est.d["fuentes"][clave] = {"ok": True, "origen": marca_origen, "clave": res["clave"],
                                                        "equipo": res.get("equipo"), "corto": res.get("corto", False),
                                                        "destino": res.get("destino", []),
+                                                       "solo_resumen": res.get("solo_resumen", False),
                                                        "hora": dt.datetime.now().isoformat(timespec="seconds"),
                                                        "segundos": res.get("segundos")}
                             log(f"Listo: {clave} en {res.get('segundos')} s")
@@ -1186,7 +1198,7 @@ def vigilar(inicio: str, sin_subir: bool) -> None:
 
             # 1c) clips cortos: cada 15 min (o con 4 esperando) se juntan en un short por marca
             jun = est.d.setdefault("juntados", {"rayando": [], "spa": []})
-            for marca in ("rayando", "spa"):
+            for marca in (() if solo_resumen() else ("rayando", "spa")):
                 cola = [v["clave"] for k, v in est.d["fuentes"].items() if v.get("ok") and v.get("corto")
                         and marca in v.get("destino", []) and v["clave"] not in jun[marca]]
                 ultimo = est.d.setdefault("ultimo_juntado", {}).get(marca, 0)
@@ -1232,7 +1244,8 @@ def vigilar(inicio: str, sin_subir: bool) -> None:
             # 2) resúmenes: por horario o a pedido (cualquier archivo en «Pedir resumen»)
             ahora = dt.datetime.now()
             # si hay momentos editándose, el resumen espera a que terminen (para incluirlos)
-            ocupado = any(c not in est.d["fuentes"] and c not in est.d.get("encargos", {}) for c in tamanos)
+            ocupado = not solo_resumen() and any(c not in est.d["fuentes"] and c not in est.d.get("encargos", {})
+                                                 for c in tamanos)
             fases = [] if ocupado else [k for k, v in horarios.items() if ahora >= v and ahora - v < dt.timedelta(minutes=40)
                      and not any(r["fase"] == k for r in est.d["resumenes"]["spa"])]
             for f in ([] if ocupado else listar(PEDIR, None)):
@@ -1251,6 +1264,9 @@ def vigilar(inicio: str, sin_subir: bool) -> None:
                         dudosos = [v["clave"] for v in est.d["fuentes"].values()
                                    if v.get("ok") and v.get("equipo") in ("u", "neutro")]
                         ok += sorted(mixtos_aprobados_rayando(dudosos)) if dudosos else []
+                        # sin shorts sueltos no hay nada que aprobar: vale lo que la IA marcó como U o dudoso
+                        ok += [v["clave"] for v in est.d["fuentes"].values() if v.get("ok") and v.get("solo_resumen")
+                               and "rayando" in v.get("destino", []) and v["clave"] not in ok]
                     nuevas = [c for c in ok if c not in hechas]
                     if len(nuevas) < 2:
                         log(f"Resumen {marca}/{fase}: sin material nuevo suficiente ({len(nuevas)})")
