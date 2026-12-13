@@ -185,7 +185,7 @@ def preparar() -> None:
             "   - «Subir aquí · Rayando»: lo de la U.\n"
             "   - «Subir aquí · SPA»: lo de Siempre Pasa Algo (los dos equipos).\n"
             "3. Cada video es un momento: el PC le pone logo, título y subtítulos y lo deja\n"
-            "   pendiente en la app de La Herramienta para que Seba lo publique.\n"
+            "   pendiente en la app de La Herramienta para aprobarlo y publicarlo.\n"
             "4. ¿Resumen fuera de horario? Sube cualquier foto a «Pedir resumen».\n"
             "5. No grabes la pantalla del estadio ni la transmisión de TV.\n"
             "Los videos editados también quedan en «Listos · Rayando» y «Listos · SPA».\n",
