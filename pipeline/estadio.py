@@ -456,6 +456,39 @@ def render_final(base: Path, marca: str, ass: Path, out: Path, audio: Path | Non
 
 
 # ---------------------------------------------------------------- subir a la app
+def _aprobados(ids: list[str]) -> None:
+    """Corre con PROGRAMA=<marca>: imprime cuáles de esos clips están aprobados o publicados."""
+    import config  # noqa: F401
+    import publicar
+    from dotenv import load_dotenv
+    load_dotenv(AQUI / ".env")
+    if config.PROGRAMA != "rayando":
+        load_dotenv(AQUI / f".env.{config.PROGRAMA}", override=True)
+    sb = publicar.get_supabase_client()
+    filas = sb.table(config.SUPABASE_TABLE).select("id,estado,publicado").in_("id", ids).execute().data
+    print(json.dumps([f["id"] for f in filas if f.get("publicado") or f.get("estado") == "aprobado"]))
+
+
+def mixtos_aprobados_rayando(claves: list[str]) -> set[str]:
+    """Clips de la carpeta mixta (Cristian y Seba) que alguien aprobó en Rayando: solo esos entran a
+    los resúmenes de Rayando, para que no se cuele nada de Colo-Colo."""
+    ids = {}
+    for c in claves:
+        f = TRABAJO / "fuentes" / c / "subido-rayando.json"
+        if f.exists():
+            ids[json.loads(f.read_text(encoding="utf-8"))["supabase_id"]] = c
+    if not ids:
+        return set()
+    r = subprocess.run([PY, str(AQUI / "estadio.py"), "_aprobados", ",".join(ids)], cwd=AQUI,
+                       env=dict(os.environ, PROGRAMA="rayando", PYTHONIOENCODING="utf-8"),
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    try:
+        return {ids[i] for i in json.loads(r.stdout.strip().splitlines()[-1])}
+    except Exception:  # noqa: BLE001
+        log(f"No pude revisar los aprobados de Rayando: {(r.stdout + r.stderr)[-400:]}")
+        return set()
+
+
 def subir_app(marca: str, carpeta: Path, video: Path, portada: Path, meta: dict, con_youtube: bool) -> dict:
     """Corre en un proceso aparte con PROGRAMA=<marca>: config y .env de cada programa no se mezclan."""
     env = dict(os.environ, PROGRAMA=marca)
@@ -757,6 +790,9 @@ def vigilar(inicio: str, sin_subir: bool) -> None:
                     hechas = {c for r in est.d["resumenes"][marca] for c in r["fuentes"]}
                     ok = [v["clave"] for k, v in est.d["fuentes"].items() if v.get("ok")
                           and (marca == "spa" or v["origen"] == "rayando")]
+                    if marca == "rayando":   # de la carpeta mixta, solo lo aprobado en Rayando
+                        mixtos = [v["clave"] for v in est.d["fuentes"].values() if v.get("ok") and v["origen"] == "mixto"]
+                        ok += sorted(mixtos_aprobados_rayando(mixtos)) if mixtos else []
                     nuevas = [c for c in ok if c not in hechas]
                     if len(nuevas) < 2:
                         log(f"Resumen {marca}/{fase}: sin material nuevo suficiente ({len(nuevas)})")
@@ -796,7 +832,7 @@ def main() -> None:
     except Exception:  # noqa: BLE001
         pass
     ap = argparse.ArgumentParser()
-    ap.add_argument("comando", choices=["preparar", "vigilar", "fuente", "resumen", "_subir"])
+    ap.add_argument("comando", choices=["preparar", "vigilar", "fuente", "resumen", "_subir", "_aprobados"])
     ap.add_argument("ruta", nargs="?")
     ap.add_argument("--marcas", default="rayando,spa")
     ap.add_argument("--marca")
@@ -817,6 +853,8 @@ def main() -> None:
         fuentes = [x for x in a.fuentes.split(",") if x] or sorted(
             p.name for p in (TRABAJO / "fuentes").iterdir() if (p / "base.mov").exists())
         print(json.dumps(armar_resumen(a.marca, a.fase, fuentes, a.sin_subir), ensure_ascii=False))
+    elif a.comando == "_aprobados":
+        _aprobados(a.ruta.split(","))
     elif a.comando == "_subir":
         _subir(Path(a.ruta))
 
