@@ -51,14 +51,20 @@ export async function esperarContenedorListo(
       { headers: { Authorization: `Bearer ${config.accessToken}` } },
     )
     if (!resp.ok) {
-      throw new Error(`Instagram: error consultando el contenedor (${resp.status}): ${await resp.text()}`)
+      const texto = await resp.text()
+      // Límite de consultas de Meta (código 4/17/32/613): esperar y seguir, no cortar la publicación.
+      if (/request limit|"code":\s*(4|17|32|613)\b/i.test(texto)) {
+        await sleepMs(15000)
+        continue
+      }
+      throw new Error(`Instagram: error consultando el contenedor (${resp.status}): ${texto}`)
     }
     const data = await resp.json()
     if (data.status_code === 'FINISHED') return
     if (data.status_code === 'ERROR') {
       throw new Error(`Instagram: el contenedor de media falló: ${JSON.stringify(data)}`)
     }
-    await sleepMs(3000)
+    await sleepMs(8000) // cada consulta cuenta para el límite por hora de la app de Meta
   }
   throw new Error(`Instagram: el contenedor ${creationId} no llegó a FINISHED en ${config.containerTimeoutMs}ms`)
 }
