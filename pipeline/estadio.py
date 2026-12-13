@@ -58,6 +58,7 @@ W, H = 1080, 1920
 FPS = 30
 ABAJO = 1920 - 1378          # el borde de abajo del título queda justo sobre la franja segura de IG
 LOGO_ANCHO, LOGO_DERECHA, LOGO_ARRIBA = 260, 75, 250
+CORTO = float(os.environ.get("ESTADIO_CORTO", "15"))   # bajo esto, el clip no sale solo
 MAX_MOMENTO = 75.0           # más largo que esto se recorta a la ventana más intensa
 VENTANA_MOMENTO = 45.0
 
@@ -679,6 +680,13 @@ def procesar_fuente(src: Path, marcas: list[str], sin_subir: bool) -> dict:
         resultado["equipo"] = equipo_ia(transcripcion, imgs)
         marcas = ["spa"] if resultado["equipo"] == "colo-colo" else ["rayando", "spa"]
         log(f"  equipo: {resultado['equipo']} -> {', '.join(marcas)}")
+    resultado["destino"] = marcas
+    if dur < CORTO:   # muy corto para salir solo: se junta con otros en un short (ver juntar_cortos)
+        resultado["corto"] = True
+        resultado["segundos"] = round(time.time() - t_ini, 1)
+        log(f"  {dur:.0f} s: corto, espera para juntarse con otros")
+        (carpeta / "resultado.json").write_text(json.dumps(resultado, ensure_ascii=False, indent=1), encoding="utf-8")
+        return resultado
     hora = dt.datetime.fromtimestamp(src.stat().st_mtime).strftime("%H%M")
     for marca in marcas:
         txt = textos_ia(marca, transcripcion, imgs)
@@ -808,6 +816,84 @@ def plan_encargo(instruccion: str, clips: list[dict], marca: str) -> dict:
             "copy": str(j.get("copy") or "Desde Rancagua, la final de la Copa Chile.").replace("--", ",")}
 
 
+def armar_montaje(marca: str, clips: list[dict], instruccion: str, trabajo: Path, etiqueta: str, razon: str,
+                  sin_subir: bool) -> dict:
+    """Un video con tramos de varios clips según la instrucción (encargos y shorts juntados)."""
+    plan = plan_encargo(instruccion, clips, marca)
+    log(f"  {marca}: «{plan['titulo']}», {len(plan['tramos'])} tramos, subtítulos {plan['subtitulos']}")
+    partes, subs, t = [], [], 0.0
+    for k, (i, a, b) in enumerate(plan["tramos"]):
+        c = clips[i]
+        pz = trabajo / f"{marca}-p{k:02d}.mov"
+        ff(["-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", str(c["base"]), "-c:v", "h264_nvenc", "-preset", "p5",
+            "-cq", "19", "-r", str(FPS), "-af", f"afade=t=in:d=0.06,afade=t=out:st={max(0, b - a - 0.06):.3f}:d=0.06",
+            "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", str(pz)])
+        partes.append(pz)
+        if plan["subtitulos"]:
+            pal = [dict(x, i=x["i"] - a + t, f=x["f"] - a + t) for x in c["palabras"] if a <= x["i"] and x["f"] <= b]
+            if len(pal) >= 2:
+                subs += frases(pal)
+        t += b - a
+    n = len(partes)
+    montaje = trabajo / f"{marca}-montaje.mov"
+    ff([*sum([["-i", str(pz)] for pz in partes], []), "-filter_complex",
+        "".join(f"[{i}:v][{i}:a]" for i in range(n)) + f"concat=n={n}:v=1:a=1[v][a]",
+        "-map", "[v]", "-map", "[a]", "-c:v", "h264_nvenc", "-preset", "p5", "-cq", "19", "-c:a", "pcm_f32le",
+        str(montaje)])
+    total = probe(montaje)["dur"]
+    audio = trabajo / f"{marca}-audio.wav"
+    ff(["-i", str(montaje), "-af", "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000", "-t", f"{total:.3f}",
+        "-c:a", "pcm_f32le", str(audio)])
+    ass = trabajo / f"{marca}-textos.ass"
+    escribir_ass(marca, plan["titulo"], subs, total, False, ass)
+    hora = f"{dt.datetime.now():%H%M}"
+    nombre = f"{marca}-{hora}-{etiqueta}"[:80]
+    out = trabajo / f"{nombre}.mp4"
+    render_final(montaje, marca, ass, out, audio=audio)
+    portada = trabajo / f"portada-{marca}.jpg"
+    ff(["-ss", "1.5", "-i", str(out), "-frames:v", "1", "-q:v", "3", str(portada)])
+    destino = LISTOS[marca] / f"{hora} {plan['titulo'][:40].replace('/', '-')}.mp4"
+    try:
+        shutil.copy2(out, destino)
+    except OSError as e:
+        log(f"  no se pudo copiar a Listos ({e})")
+    r = {"titulo": plan["titulo"], "dur": total, "video": str(out), "listos": str(destino)}
+    if not sin_subir:
+        meta = meta_clip(marca, nombre, plan["titulo"], plan["copy"], "", total, razon)
+        try:
+            r["app"] = subir_app(marca, trabajo, out, portada, meta, con_youtube=False)
+        except Exception as e:  # noqa: BLE001
+            r["error_app"] = str(e)[-600:]
+            log(f"  {marca}: no entró a la app, queda solo en Listos: {str(e)[-300:]}")
+    log(f"  {marca}: montaje «{plan['titulo']}» ({total:.0f} s) listo{' y en la app' if r.get('app') else ''}")
+    return r
+
+
+def juntar_cortos(marca: str, claves: list[str], sin_subir: bool) -> dict:
+    """Un short de 25 a 45 s con varios clips cortos seguidos."""
+    clips = []
+    for c in claves:
+        carpeta = TRABAJO / "fuentes" / c
+        base = carpeta / "base.mov"
+        if not base.exists():
+            continue
+        cuadro = carpeta / "cuadro-encargo.jpg"
+        dur = probe(base)["dur"]
+        if not cuadro.exists():
+            ff(["-ss", f"{dur / 2:.2f}", "-i", str(base), "-frames:v", "1", "-vf", "scale=360:-2", "-q:v", "5", str(cuadro)])
+        pal = json.loads((carpeta / "palabras.json").read_text(encoding="utf-8")) if (carpeta / "palabras.json").exists() else []
+        clips.append({"clave": c, "carpeta": carpeta, "base": base, "palabras": pal, "dur": dur, "cuadro": cuadro})
+    if len(clips) < 2:
+        raise RuntimeError("menos de 2 clips para juntar")
+    trabajo = TRABAJO / "juntados" / f"{marca}-{dt.datetime.now():%H%M%S}"
+    trabajo.mkdir(parents=True, exist_ok=True)
+    instruccion = ("Arma un short de 25 a 45 segundos juntando lo más interesante de estos clips cortos, en el orden "
+                   "en que vienen (es el orden en que se grabaron). Deja el sonido de cada uno.")
+    r = armar_montaje(marca, clips, instruccion, trabajo, f"juntado-{dt.datetime.now():%H%M%S}",
+                      "Short juntado de varios momentos", sin_subir)
+    return {"marca": marca, "clips": [c["clave"] for c in clips], **r}
+
+
 def procesar_encargo(carpeta_drive: Path, marcas: list[str], sin_subir: bool) -> dict:
     t_ini = time.time()
     import unicodedata   # Storage no acepta tildes en las rutas
@@ -826,55 +912,8 @@ def procesar_encargo(carpeta_drive: Path, marcas: list[str], sin_subir: bool) ->
     if "auto" in marcas:
         marcas = ["rayando", "spa"]
     for marca in marcas:
-        plan = plan_encargo(instruccion, clips, marca)
-        log(f"  {marca}: «{plan['titulo']}», {len(plan['tramos'])} tramos, subtítulos {plan['subtitulos']}")
-        partes, subs, t = [], [], 0.0
-        for k, (i, a, b) in enumerate(plan["tramos"]):
-            c = clips[i]
-            pz = trabajo / f"{marca}-p{k:02d}.mov"
-            ff(["-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", str(c["base"]), "-c:v", "h264_nvenc", "-preset", "p5",
-                "-cq", "19", "-r", str(FPS), "-af", f"afade=t=in:d=0.06,afade=t=out:st={max(0, b - a - 0.06):.3f}:d=0.06",
-                "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", str(pz)])
-            partes.append(pz)
-            if plan["subtitulos"]:
-                pal = [dict(x, i=x["i"] - a + t, f=x["f"] - a + t) for x in c["palabras"] if a <= x["i"] and x["f"] <= b]
-                if len(pal) >= 2:
-                    subs += frases(pal)
-            t += b - a
-        n = len(partes)
-        montaje = trabajo / f"{marca}-montaje.mov"
-        ff([*sum([["-i", str(pz)] for pz in partes], []), "-filter_complex",
-            "".join(f"[{i}:v][{i}:a]" for i in range(n)) + f"concat=n={n}:v=1:a=1[v][a]",
-            "-map", "[v]", "-map", "[a]", "-c:v", "h264_nvenc", "-preset", "p5", "-cq", "19", "-c:a", "pcm_f32le",
-            str(montaje)])
-        total = probe(montaje)["dur"]
-        audio = trabajo / f"{marca}-audio.wav"
-        ff(["-i", str(montaje), "-af", "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000", "-t", f"{total:.3f}",
-            "-c:a", "pcm_f32le", str(audio)])
-        ass = trabajo / f"{marca}-textos.ass"
-        escribir_ass(marca, plan["titulo"], subs, total, False, ass)
-        hora = f"{dt.datetime.now():%H%M}"
-        nombre = f"{marca}-{hora}-encargo-{nombre_enc}"[:80]
-        out = trabajo / f"{nombre}.mp4"
-        render_final(montaje, marca, ass, out, audio=audio)
-        portada = trabajo / f"portada-{marca}.jpg"
-        ff(["-ss", "1.5", "-i", str(out), "-frames:v", "1", "-q:v", "3", str(portada)])
-        destino = LISTOS[marca] / f"{hora} {plan['titulo'][:40].replace('/', '-')}.mp4"
-        try:
-            shutil.copy2(out, destino)
-        except OSError as e:
-            log(f"  no se pudo copiar a Listos ({e})")
-        r = {"titulo": plan["titulo"], "dur": total, "video": str(out), "listos": str(destino)}
-        if not sin_subir:
-            meta = meta_clip(marca, nombre, plan["titulo"], plan["copy"], "", total,
-                             f"Encargo «{carpeta_drive.name}»")
-            try:
-                r["app"] = subir_app(marca, trabajo, out, portada, meta, con_youtube=False)
-            except Exception as e:  # noqa: BLE001
-                r["error_app"] = str(e)[-600:]
-                log(f"  {marca}: no entró a la app, queda solo en Listos: {str(e)[-300:]}")
-        resultado["marcas"][marca] = r
-        log(f"  {marca}: encargo «{plan['titulo']}» ({total:.0f} s) listo{' y en la app' if r.get('app') else ''}")
+        resultado["marcas"][marca] = armar_montaje(marca, clips, instruccion, trabajo, f"encargo-{nombre_enc}",
+                                                   f"Encargo «{carpeta_drive.name}»", sin_subir)
     resultado["segundos"] = round(time.time() - t_ini, 1)
     (trabajo / "resultado.json").write_text(json.dumps(resultado, ensure_ascii=False, indent=1), encoding="utf-8")
     return resultado
@@ -1104,7 +1143,8 @@ def vigilar(inicio: str, sin_subir: bool) -> None:
                         try:
                             res = json.loads(out[-1])
                             est.d["fuentes"][clave] = {"ok": True, "origen": marca_origen, "clave": res["clave"],
-                                                       "equipo": res.get("equipo"),
+                                                       "equipo": res.get("equipo"), "corto": res.get("corto", False),
+                                                       "destino": res.get("destino", []),
                                                        "hora": dt.datetime.now().isoformat(timespec="seconds"),
                                                        "segundos": res.get("segundos")}
                             log(f"Listo: {clave} en {res.get('segundos')} s")
@@ -1143,6 +1183,26 @@ def vigilar(inicio: str, sin_subir: bool) -> None:
                             ("" if r.returncode == 0 else f": {(r.stdout + r.stderr)[-600:]}"))
                     lanzar(clave, ["encargo", str(d), "--marcas", ",".join(DESTINO[marca_origen]),
                                    *(["--sin-subir"] if sin_subir else [])], fin_enc)
+
+            # 1c) clips cortos: cada 15 min (o con 4 esperando) se juntan en un short por marca
+            jun = est.d.setdefault("juntados", {"rayando": [], "spa": []})
+            for marca in ("rayando", "spa"):
+                cola = [v["clave"] for k, v in est.d["fuentes"].items() if v.get("ok") and v.get("corto")
+                        and marca in v.get("destino", []) and v["clave"] not in jun[marca]]
+                ultimo = est.d.setdefault("ultimo_juntado", {}).get(marca, 0)
+                if len(cola) >= 4 or (len(cola) >= 2 and time.time() - ultimo >= 900 and
+                                      not any(k.startswith(f"juntar/{marca}") for k in en_curso)):
+                    cola = cola[:8]
+                    jun[marca] += cola
+                    est.d["ultimo_juntado"][marca] = time.time()
+                    clave = f"juntar/{marca}/{dt.datetime.now():%H%M%S}"
+                    log(f"Juntando {len(cola)} clips cortos para {marca}")
+
+                    def fin_jun(r, clave=clave):
+                        log(("Listo: " if r.returncode == 0 else "ERROR en ") + clave +
+                            ("" if r.returncode == 0 else f": {(r.stdout + r.stderr)[-500:]}"))
+                    lanzar(clave, ["juntar", "--marca", marca, "--fuentes", ",".join(cola),
+                                   *(["--sin-subir"] if sin_subir else [])], fin_jun)
 
             # 1b) correcciones pedidas desde la app (cada 30 s)
             if not sin_subir and time.time() - ultimo_corr >= 30:
@@ -1230,7 +1290,7 @@ def main() -> None:
     except Exception:  # noqa: BLE001
         pass
     ap = argparse.ArgumentParser()
-    ap.add_argument("comando", choices=["preparar", "vigilar", "fuente", "resumen", "encargo", "_subir", "_aprobados", "_correcciones", "corregir"])
+    ap.add_argument("comando", choices=["preparar", "vigilar", "fuente", "resumen", "encargo", "juntar", "_subir", "_aprobados", "_correcciones", "corregir"])
     ap.add_argument("ruta", nargs="?")
     ap.add_argument("--marcas", default="rayando,spa")
     ap.add_argument("--marca")
@@ -1251,6 +1311,8 @@ def main() -> None:
         fuentes = [x for x in a.fuentes.split(",") if x] or sorted(
             p.name for p in (TRABAJO / "fuentes").iterdir() if (p / "base.mov").exists())
         print(json.dumps(armar_resumen(a.marca, a.fase, fuentes, a.sin_subir), ensure_ascii=False))
+    elif a.comando == "juntar":
+        print(json.dumps(juntar_cortos(a.marca, [x for x in a.fuentes.split(",") if x], a.sin_subir), ensure_ascii=False))
     elif a.comando == "encargo":
         print(json.dumps(procesar_encargo(Path(a.ruta), a.marcas.split(","), a.sin_subir), ensure_ascii=False))
     elif a.comando == "_correcciones":
