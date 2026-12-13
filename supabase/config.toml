@@ -4,6 +4,10 @@
 verify_jwt = true
 import_map = "./functions/deno.json"
 
+[functions.publicar-clip-spa]
+verify_jwt = true
+import_map = "./functions/deno.json"
+
 [functions.refrescar-token-instagram]
 verify_jwt = true
 import_map = "./functions/deno.json"
