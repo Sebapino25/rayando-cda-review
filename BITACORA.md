@@ -216,3 +216,7 @@
 - No se tocaron: los 81 publicados, el `qa-fixture`, las portadas ni los videos no listados en YouTube (siguen ahí; ids en el respaldo).
 - Respaldo de las filas completas: `C:\Audiovisual\la-herramienta\respaldos-app\clips-borrados-2026-12-15.json` (fuera del repo, que es público). Script en el scratchpad (no versionado).
 - Cuñas en vivo no corrió en el cap. 87 (Seba no la quiso). Nada movido en `grabaciones`.
+
+## 15/12/2026 (mañana) — Cap. 87 de Recda (lun 14 dic) procesado + tier list horizontal
+- «Activar La Herramienta» abierta por Seba a las 07:55; `2026-12-14 22-57-00.mkv` procesado a las 08:13: 7 clips pendientes en la app (cap. 87, YouTube no listado: K_DAMqMdN-0, m7n80N6S9as, F_xjkbFNHqc, 2DJthf8DfV4, nkEBsyQkPyM, dn5rUOXr7vU, D0Iyhfd78Ic). La app solo tiene esos 7 (más los publicados y el qa-fixture).
+- Pedido excepcional de Seba: video horizontal de toda la tier list del plantel (segmento 69:10 a 97:40 de la grabación, ubicado por fotogramas). Cortado aparte con ffmpeg (NVENC, pista 1 de audio), sin tocar el pipeline: `C:\Audiovisual\rayando-el-cda\especiales\tierlist-u-2026-cap87-horizontal.mp4` (28:30, 1080p). No subido a YouTube ni a la app.
