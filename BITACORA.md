@@ -209,3 +209,10 @@
 - main 9ae84c3 (fast-forward, pruebas Python y Deno OK), subido a `privado` y `origin`; GitHub Pages desplegó OK. Producción ya lee la colección «Rayando el CDA lunes» (comprobado con `coleccion_por_defecto()`).
 - `publicar-clip` v52 (antes v51, la del 22 oct + historia) y `publicar-clip-spa` v17 desplegadas con el código del repo (por la MCP de Supabase). Lo desplegado coincide con el repo salvo un comentario final de `index.ts` acortado. Prueba sin efectos: responden «Programa desconocido» y la de SPA toma la config de SPA. Publicación real sin probar.
 - Acceso directo del Escritorio «Cuñas en vivo (SPA)» (`cunas_en_vivo.ps1 -Programa spa`, ícono distinto).
+
+## 15/12/2026 (madrugada) — App de Recda vaciada antes de procesar el cap. 87 (ok de Seba)
+- Pedido de Seba: que el martes la app muestre solo los clips del programa del lun 14 dic (grabación `2026-12-14 22-57-00.mkv`).
+- Borradas 61 filas sin publicar de `rayando_cda.clips` (semana < 2026-12-14): final de Copa Chile en Rancagua del dom 13 (35 pendientes, 8 aprobados, 3 rechazados), conferencia del vie 11 (4 pendientes) y caps. 82 a 86 (10 aprobados nunca publicados, 1 rechazado). Más sus 56 videos en Storage `clips-video` (dos filas compartían archivo).
+- No se tocaron: los 81 publicados, el `qa-fixture`, las portadas ni los videos no listados en YouTube (siguen ahí; ids en el respaldo).
+- Respaldo de las filas completas: `C:\Audiovisual\la-herramienta\respaldos-app\clips-borrados-2026-12-15.json` (fuera del repo, que es público). Script en el scratchpad (no versionado).
+- Cuñas en vivo no corrió en el cap. 87 (Seba no la quiso). Nada movido en `grabaciones`.
