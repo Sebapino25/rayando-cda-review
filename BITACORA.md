@@ -248,3 +248,4 @@
 - Estado: 4, 9, 10 y 11 a `pendiente` (título nuevo, misma regla del cap. 8); 1, 2, 3, 5, 6 y 7 siguen `aprobado`. Nada publicado.
 - YouTube nuevo: 1 5kPOFXnZFH4, 2 XR00X02mAYU, 3 nED456OS_gE, 4 S3i1uaGJA28, 5 KeuEW1LJQD0, 6 pdo2oXluMN4, 7 FodUJNd2o1s, 9 nt1DAYNYT_s, 10 O29fYIWKI_w, 11 ZJzksRmvhFs. Verificado: duración igual, tamaño en Storage igual al local, un cuadro por clip.
 - Versiones viejas no listadas por borrar con ok de Seba: GlrAF4pUVEI, EsxM2EjnDZQ, -R4wnT1-7qs, kFiGW71gGWc, JMDthG15CWM, 9VvmUUQw6e0, WgODlrtM04o, X4oYa-clDzw, 0YWhUrGTmxs, nFYwjzgBv9I.
+- **20/12, 09:25 (ok de Seba):** borradas de YouTube las 10 versiones viejas; antes se comprobó que eran no listadas, del canal de SPA, sin fila que las usara y con la nueva ya procesada. Seba lo dejó como regla (anotada en `CLAUDE.md`). El borrado se hace en la sesión que aplica la corrección: los scripts `reprocesar_*.py` todavía no lo hacen solos.
