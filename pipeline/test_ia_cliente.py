@@ -193,10 +193,15 @@ def test_modulos_que_llaman() -> None:
              "copy_tiktok_cuerpo": "d", "titulo_portada": "E"}
     vistos = []
 
+    enviado = {}
+
     def run(cmd, **kw):
         vistos.append(cmd[cmd.index("--model") + 1])
         schema = json.loads(cmd[cmd.index("--json-schema") + 1])
         if "copy_instagram_cuerpo" in schema["properties"]:
+            enviado["mensaje"] = kw["input"].decode("utf-8")
+            enviado["system"] = Path(cmd[cmd.index("--system-prompt-file") + 1]).read_text(encoding="utf-8")
+            enviado["cmd"] = " ".join(cmd)
             return _proc(_ok(copys))
         if "candidatos" in schema["properties"]:
             return _proc(_ok({"candidatos": [{"idx_inicio": 0, "idx_fin": 1}]}))
@@ -212,6 +217,11 @@ def test_modulos_que_llaman() -> None:
             crudos = dm._llamar_modelo("sys", "msg", dm._SCHEMA)
             r = ic.interpretar_correccion("cortar antes", [{"start": 0.0, "end": 1.0, "text": "Hola."}])
     assert g.youtube_titulo == "b" and g.titulo_portada == "E"
+    # El nombre de carpeta no llega a la IA por ninguna vía (la IA lo tomaba
+    # como la persona del clip: "el candidato", cap. 88).
+    for via, texto in enviado.items():
+        assert "candidato" not in texto.lower(), (via, texto[:200])
+    assert "hola" in enviado["mensaje"]
     assert crudos == [{"idx_inicio": 0, "idx_fin": 1}]
     assert r.confianza is False
     assert set(vistos) == {"claude-opus-4-8"}, vistos

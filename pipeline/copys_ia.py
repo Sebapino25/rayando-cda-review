@@ -75,9 +75,8 @@ SYSTEM_PROMPT = f"""Eres redactor de copys para redes sociales de "{config.PROGR
 
 {REGLA_EDICION}
 
-Te paso el nombre del clip (solo de referencia, nunca lo uses como título) \
-y su transcripción cruda tal cual salió de Whisper. Genera el copy para \
-cada plataforma:
+Te paso la transcripción cruda del clip tal cual salió de Whisper. Genera \
+el copy para cada plataforma:
 
 - Instagram: 3-5 líneas. Empieza con un gancho de una sola línea — lo \
 primero que lee alguien scrolleando. El gancho es una línea NUEVA que tú \
@@ -183,10 +182,10 @@ def generar_copys(nombre_clip: str, transcripcion: str) -> CopysGenerados:
     copy_tiktok_cuerpo/titulo_portada con la API de Anthropic a partir de la
     transcripción cruda del clip. Lanza CopyIAError si falta la API key, si
     la API rechaza la solicitud o si la respuesta no es JSON válido."""
-    mensaje_usuario = (
-        f"Nombre del clip (carpeta, NO usar como título): {nombre_clip}\n\n"
-        f"Transcripción cruda:\n{transcripcion}"
-    )
+    # El nombre de carpeta (candidato-NN, vivo-NN) NO va a la IA: lo tomaba
+    # como si fuera la persona del clip ("el candidato", cap. 88). Solo se
+    # usa para el log.
+    mensaje_usuario = f"Transcripción cruda:\n{transcripcion}"
     try:
         data = ia_cliente.pedir_json(
             system=SYSTEM_PROMPT,
