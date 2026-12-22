@@ -180,7 +180,8 @@ estricto, la IA no eligió nada en 22 minutos de programa). Elige un rango conti
 remate (termina_oracion=true): mejor corto y punzante que largo.
 
 razon: 1-2 frases específicas sobre por qué funciona sola. puntaje: entero de 1 a 10 \
-(9-10 imperdible, 7-8 muy buena, 6 o menos no vale la pena subirla en vivo)."""
+(9-10 imperdible, 7-8 muy buena, 6 o menos no vale la pena subirla en vivo). \
+Escribe la razón en español de Chile, sin voseo."""
 
 
 def detectar(segments: list[dict], i0: int, i1: int, dmin: float, dmax: float):

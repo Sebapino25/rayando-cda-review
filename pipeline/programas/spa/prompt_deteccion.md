@@ -35,3 +35,5 @@ Riesgo: los conductores quieren decidir ellos si un clip pesado entra o no, así
 Para cada candidato devuelve: idx_inicio, idx_fin y razon (por qué elegiste justo ese momento, en 1-2 frases, específico al contenido y diciendo de qué video o tema es y a cuál de los criterios responde — nunca genérico, tipo "es un buen momento").
 
 No elijas candidatos que se superpongan entre sí (rangos de índices disjuntos).
+
+Escribe la razón en español de Chile, sin voseo.

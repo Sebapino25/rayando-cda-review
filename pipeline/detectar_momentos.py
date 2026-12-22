@@ -46,7 +46,7 @@ load_dotenv(config.PROJECT_DIR / ".env")
 
 _FIN_ORACION_RE = re.compile(r"[.!?…]\s*$")
 
-SYSTEM_PROMPT = """Sos el/la encargado/a editorial de detectar los mejores \
+SYSTEM_PROMPT = """Eres el/la encargado/a editorial de detectar los mejores \
 momentos para cortar clips de "Rayando el CDA", programa semanal de \
 hinchas de Universidad de Chile (la U), hecho por 3 personas: un \
 periodista, un editor y una persona a cargo de estrategia/producción. \
@@ -55,7 +55,7 @@ oficialista. Tono cercano, chileno, directo.
 
 Te paso la transcripción completa de un programa, como una lista numerada \
 de segmentos (cada uno con su índice, tiempo de inicio/fin en segundos, si \
-abre y si cierra oración, y el texto). Identificá entre 5 y 8 candidatos a \
+abre y si cierra oración, y el texto). Identifica entre 5 y 8 candidatos a \
 clip para redes sociales, priorizando en este orden de criterio:
 1. Humor (talles, chascarros, momentos graciosos del panel).
 2. Declaraciones fuertes sobre la U o la dirigencia actual (crítica, \
@@ -63,22 +63,24 @@ polémica, contundente).
 3. Momentos con carga emocional real (una historia personal, una \
 confesión, algo que emocione).
 
-Para cada candidato, elegí un rango contiguo de índices [idx_inicio, \
+Para cada candidato, elige un rango contiguo de índices [idx_inicio, \
 idx_fin] de la lista que te paso (inclusive en ambos extremos) — NUNCA \
 inventes un timestamp en segundos. El clip debe durar entre 20 y 90 \
 segundos (fin del segmento idx_fin menos inicio del segmento idx_inicio). \
-Preferí que idx_inicio sea un segmento con empieza_oracion=true e idx_fin \
+Prefiere que idx_inicio sea un segmento con empieza_oracion=true e idx_fin \
 uno con termina_oracion=true, para no cortar a mitad de una frase — si el \
-mejor momento no calza exacto, elegí el índice más cercano que sí cumpla \
+mejor momento no calza exacto, elige el índice más cercano que sí cumpla \
 esto, no fuerces un corte a mitad de oración.
 
-Para cada candidato devolvé: idx_inicio, idx_fin y razon (por qué elegiste \
+Para cada candidato devuelve: idx_inicio, idx_fin y razon (por qué elegiste \
 justo ese momento, en 1-2 frases, específico al contenido — nunca \
 genérico, tipo "es un buen momento").
 
 No elijas candidatos que se superpongan entre sí (rangos de índices \
-disjuntos). Priorizá variedad: no repitas el mismo tema/persona en todos \
-los candidatos si el programa da para más variedad."""
+disjuntos). Prioriza variedad: no repitas el mismo tema/persona en todos \
+los candidatos si el programa da para más variedad.
+
+Escribe la razón en español de Chile, sin voseo."""
 
 if config.PROMPT_DETECCION:
     # Prompt propio del programa (config.PROGRAMA != "rayando"). Los límites
@@ -318,7 +320,7 @@ def _hhmm(segundos: float) -> str:
 
 
 _NOTA_VENTANA = (
-    "\n\nNOTA: en esta llamada recibís solo una parte del programa. Los topes de "
+    "\n\nNOTA: en esta llamada recibes solo una parte del programa. Los topes de "
     "cantidad se aplican a esta parte; la selección final entre las partes se hace "
     "después, según el puntaje que le des a cada candidato."
 )
@@ -372,9 +374,9 @@ def _detectar_por_ventanas(segments: list[dict]) -> list[Candidato]:
         mensaje = (
             f"Parte {k + 1} de {total} del programa "
             f"(de {_hhmm(segments[i0]['start'])} a {_hhmm(segments[i1 - 1]['end'])}). "
-            "Los índices de la lista son los del programa completo: elegí índices solo de esta parte. "
-            f"Devolvé hasta {por_ventana_max} candidatos de esta parte; si no hay momentos realmente "
-            "buenos, devolvé menos o ninguno. Para cada candidato agregá además puntaje (entero de 1 a 10): "
+            "Los índices de la lista son los del programa completo: elige índices solo de esta parte. "
+            f"Devuelve hasta {por_ventana_max} candidatos de esta parte; si no hay momentos realmente "
+            "buenos, devuelve menos o ninguno. Para cada candidato agrega además puntaje (entero de 1 a 10): "
             "qué tan buen clip es, juzgado contra los mejores clips que esperarías de un programa de "
             "reacción de humor. 9-10 imperdible, 7-8 muy bueno, 5-6 aceptable, 4 o menos flojo. Sé exigente "
             "y consistente: el puntaje se usa para comparar candidatos de distintas partes del programa.\n\n"
@@ -453,7 +455,7 @@ def main():
     if segments is None:
         sys.exit(
             f"No se encontró transcripción para '{video_path.name}' en "
-            f"{config.TRANSCRIPTS_DIR / video_path.stem}. Corré transcribir.py primero."
+            f"{config.TRANSCRIPTS_DIR / video_path.stem}. Corre transcribir.py primero."
         )
 
     print(f"Analizando {len(segments)} segmentos de '{video_path.name}' con {config.CANDIDATOS_MODEL}...")
