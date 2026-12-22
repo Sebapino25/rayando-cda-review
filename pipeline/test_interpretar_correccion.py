@@ -17,9 +17,13 @@ Uso:
 from __future__ import annotations
 
 import json
+import os
 from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import patch
+
+# El mock reemplaza el cliente de la API: forzar ese proveedor (sin claude -p).
+os.environ["IA_PROVEEDOR"] = "api"
 
 import interpretar_correccion as ic
 

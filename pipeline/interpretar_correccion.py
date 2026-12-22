@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from dotenv import load_dotenv
 
 import config
+import ia_cliente
 from detectar_momentos import _construir_lista_segmentos
 
 load_dotenv(config.PROJECT_DIR / ".env")
@@ -183,45 +184,21 @@ def interpretar_correccion(
         f"Transcripción completa del programa ({len(segments)} segmentos):\n\n{lista}"
     )
 
-    client = _client()
+    # Streaming + max_tokens=16000 en la API (ver ia_cliente): el prompt es la
+    # transcripción completa del programa (~45k tokens) con thinking adaptativo.
     try:
-        # Streaming + max_tokens=16000, igual que detectar_momentos.py: el
-        # prompt es la transcripción completa del programa (~45k tokens de
-        # entrada) con thinking adaptativo, así que 4096 se queda corto y el
-        # JSON puede cortarse. Además esta llamada corre dentro del loop de
-        # auto_procesar.ps1 (cada 5 minutos): sin streaming, una request lenta
-        # con max_tokens alto puede colgar el disparador (el SDK directamente
-        # rechaza requests no-streaming que estima que van a superar el
-        # timeout HTTP).
-        with client.messages.stream(
-            model=MODEL,
-            max_tokens=16000,
-            thinking={"type": "adaptive"},
+        data = ia_cliente.pedir_json(
             system=SYSTEM_PROMPT.replace("__PROGRAMA__", config.PROGRAMA_NOMBRE),
-            output_config={"format": {"type": "json_schema", "schema": _SCHEMA}},
-            messages=[{"role": "user", "content": mensaje_usuario}],
-        ) as stream:
-            response = stream.get_final_message()
-    except Exception as e:
-        raise InterpretacionError(f"Llamada a la API de Anthropic falló: {e}") from e
-
-    if response.stop_reason == "refusal":
-        raise InterpretacionError("La API de Anthropic rechazó la solicitud (stop_reason=refusal)")
-
-    if response.stop_reason == "max_tokens":
-        # Distinto de "no tiene el formato esperado": el JSON está bien
-        # formado conceptualmente pero quedó cortado por el límite de tokens.
-        raise InterpretacionError(
-            "La respuesta de la API se cortó por el límite de tokens "
-            "(stop_reason=max_tokens): el JSON quedó incompleto. "
-            "Subir max_tokens en interpretar_correccion.py."
+            mensaje=mensaje_usuario,
+            schema=_SCHEMA,
+            modelo=MODEL,
+            max_tokens=16000,
+            cliente_api=lambda: _client(),
+            etiqueta="interpretar corrección",
+            timeout_suscripcion=900,
         )
-
-    try:
-        texto = next(b.text for b in response.content if b.type == "text")
-        data = json.loads(texto)
-    except (StopIteration, json.JSONDecodeError, TypeError) as e:
-        raise InterpretacionError(f"Respuesta de la API no tiene el formato esperado: {e}") from e
+    except ia_cliente.IAError as e:
+        raise InterpretacionError(str(e)) from e
 
     motivo = data.get("motivo", "")
 

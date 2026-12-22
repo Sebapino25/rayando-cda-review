@@ -3,7 +3,7 @@
 Pipeline que corta los shorts del programa de los lunes, los sube a YouTube (no listado) y los registra en Supabase para revisión en una app web. Plan vigente: `PLAN-CAPSULAS.md`; diario de cambios: `BITACORA.md`.
 
 ## Stack
-- `pipeline/`: Python 3.12 (Windows, PC de Seba). ffmpeg, faster-whisper, API de Anthropic (detección y copys), API de YouTube, supabase-py. Config en `pipeline/config.py`; secretos en `pipeline/.env`.
+- `pipeline/`: Python 3.12 (Windows, PC de Seba). ffmpeg, faster-whisper, IA de Claude (detección y copys) vía `pipeline/ia_cliente.py`: primero la suscripción (`claude -p`, sin API key en el subproceso) y de respaldo la API de Anthropic (`IA_PROVEEDOR` en `.env`), API de YouTube, supabase-py. Config en `pipeline/config.py`; secretos en `pipeline/.env`.
 - `app/`: React + Vite + Tailwind. GitHub Pages; despliega solo al hacer push a `main` (`.github/workflows/deploy.yml`). Lee Supabase con la anon key. Una app para dos programas (`?p=spa`).
 - `supabase/functions/`: Edge Functions en Deno (`publicar-clip` publica con PIN en YouTube/IG/TikTok). Se despliegan a mano, no con el push.
 - Supabase: proyecto "La Herramienta Rayando el CDA" (`qfxfwfcdgqcbmdspjvtk`), schema `rayando_cda` (tablas `clips`, `capitulos`, tokens). Migraciones como `.sql` idempotentes en `pipeline/`.

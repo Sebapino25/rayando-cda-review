@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from dotenv import load_dotenv
 
 import config
+import ia_cliente
 
 load_dotenv(config.PROJECT_DIR / ".env")
 
@@ -171,29 +172,24 @@ def generar_copys(nombre_clip: str, transcripcion: str) -> CopysGenerados:
     copy_tiktok_cuerpo/titulo_portada con la API de Anthropic a partir de la
     transcripción cruda del clip. Lanza CopyIAError si falta la API key, si
     la API rechaza la solicitud o si la respuesta no es JSON válido."""
-    client = _client()
     mensaje_usuario = (
         f"Nombre del clip (carpeta, NO usar como título): {nombre_clip}\n\n"
         f"Transcripción cruda:\n{transcripcion}"
     )
     try:
-        response = client.messages.create(
-            model=MODEL,
-            max_tokens=2048,
-            thinking={"type": "adaptive"},
+        data = ia_cliente.pedir_json(
             system=SYSTEM_PROMPT,
-            output_config={"format": {"type": "json_schema", "schema": _SCHEMA}},
-            messages=[{"role": "user", "content": mensaje_usuario}],
+            mensaje=mensaje_usuario,
+            schema=_SCHEMA,
+            modelo=MODEL,
+            max_tokens=2048,
+            cliente_api=lambda: _client(),
+            etiqueta=f"copys {nombre_clip}",
+            timeout_suscripcion=300,
         )
-    except Exception as e:
-        raise CopyIAError(f"Llamada a la API de Anthropic falló: {e}") from e
-
-    if response.stop_reason == "refusal":
-        raise CopyIAError("La API de Anthropic rechazó la solicitud (stop_reason=refusal)")
-
+    except ia_cliente.IAError as e:
+        raise CopyIAError(str(e)) from e
     try:
-        texto = next(b.text for b in response.content if b.type == "text")
-        data = json.loads(texto)
         return CopysGenerados(**data)
-    except (StopIteration, json.JSONDecodeError, TypeError) as e:
-        raise CopyIAError(f"Respuesta de la API no tiene el formato esperado: {e}") from e
+    except TypeError as e:
+        raise CopyIAError(f"Respuesta de la IA no tiene el formato esperado: {e}") from e

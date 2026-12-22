@@ -40,6 +40,7 @@ from dotenv import load_dotenv
 
 import programa_cli  # noqa: F401  (antes de config: fija PROGRAMA)
 import config
+import ia_cliente
 
 load_dotenv(config.PROJECT_DIR / ".env")
 
@@ -173,29 +174,24 @@ def _construir_lista_segmentos(segments: list[dict], desde: int = 0, hasta: int 
 
 
 def _llamar_modelo(system: str, mensaje_usuario: str, schema: dict) -> list[dict]:
-    """Una llamada a la API; devuelve la lista cruda de candidatos del modelo."""
-    client = _client()
+    """Una llamada a la IA (suscripción y, de respaldo, API; ver ia_cliente);
+    devuelve la lista cruda de candidatos del modelo."""
     try:
-        with client.messages.stream(
-            model=config.CANDIDATOS_MODEL,
-            max_tokens=16000,
-            thinking={"type": "adaptive"},
+        data = ia_cliente.pedir_json(
             system=system,
-            output_config={"format": {"type": "json_schema", "schema": schema}},
-            messages=[{"role": "user", "content": mensaje_usuario}],
-        ) as stream:
-            response = stream.get_final_message()
-    except Exception as e:
-        raise DeteccionError(f"Llamada a la API de Anthropic falló: {e}") from e
-
-    if response.stop_reason == "refusal":
-        raise DeteccionError("La API de Anthropic rechazó la solicitud (stop_reason=refusal)")
-
-    try:
-        texto = next(b.text for b in response.content if b.type == "text")
-        return json.loads(texto)["candidatos"]
-    except (StopIteration, json.JSONDecodeError, KeyError, TypeError) as e:
-        raise DeteccionError(f"Respuesta de la API no tiene el formato esperado: {e}") from e
+            mensaje=mensaje_usuario,
+            schema=schema,
+            modelo=config.CANDIDATOS_MODEL,
+            max_tokens=16000,
+            cliente_api=lambda: _client(),
+            etiqueta="selección de momentos",
+            timeout_suscripcion=900,
+        )
+        return data["candidatos"]
+    except ia_cliente.IAError as e:
+        raise DeteccionError(str(e)) from e
+    except (KeyError, TypeError) as e:
+        raise DeteccionError(f"Respuesta de la IA no tiene el formato esperado: {e}") from e
 
 
 def _validar_candidatos(
