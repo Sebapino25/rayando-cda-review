@@ -1,5 +1,18 @@
 const GRAPH_API_BASE = 'https://graph.instagram.com'
 
+// Instagram no terminó de procesar el video dentro del tiempo que da Supabase
+// (la función se corta a los 150 s). No es un fallo: el contenedor sigue
+// procesándose en Meta y se puede publicar en el siguiente intento sin volver
+// a subir el video. index.ts guarda creationId en clips.instagram_contenedor_id.
+export class ContenedorPendienteError extends Error {
+  creationId: string
+  constructor(creationId: string, timeoutMs: number) {
+    super(`Instagram: el contenedor ${creationId} no llegó a FINISHED en ${timeoutMs}ms`)
+    this.name = 'ContenedorPendienteError'
+    this.creationId = creationId
+  }
+}
+
 export interface InstagramConfig {
   igUserId: string
   accessToken: string
@@ -66,7 +79,7 @@ export async function esperarContenedorListo(
     }
     await sleepMs(8000) // cada consulta cuenta para el límite por hora de la app de Meta
   }
-  throw new Error(`Instagram: el contenedor ${creationId} no llegó a FINISHED en ${config.containerTimeoutMs}ms`)
+  throw new ContenedorPendienteError(creationId, config.containerTimeoutMs)
 }
 
 export async function publicarContenedor(
@@ -85,6 +98,24 @@ export async function publicarContenedor(
   return data.id as string
 }
 
+// Estado de un contenedor creado en un intento anterior. null = no sirve
+// (vencido a las 24 h, con error, o la consulta falló): hay que crear otro.
+export async function estadoContenedorPrevio(
+  creationId: string,
+  config: InstagramConfig,
+  fetchImpl: typeof fetch = fetch,
+): Promise<'FINISHED' | 'IN_PROGRESS' | null> {
+  const resp = await fetchImpl(
+    `${config.graphBase ?? GRAPH_API_BASE}/${creationId}?fields=status_code`,
+    { headers: { Authorization: `Bearer ${config.accessToken}` } },
+  )
+  if (!resp.ok) return null
+  const data = await resp.json()
+  if (data.status_code === 'FINISHED') return 'FINISHED'
+  if (data.status_code === 'IN_PROGRESS') return 'IN_PROGRESS'
+  return null // ERROR, EXPIRED o PUBLISHED (si ya se publicó, no reusar)
+}
+
 export async function publicarReel(
   videoUrl: string,
   caption: string,
@@ -92,7 +123,18 @@ export async function publicarReel(
   config: InstagramConfig,
   fetchImpl: typeof fetch = fetch,
   sleepMs?: (ms: number) => Promise<void>,
+  contenedorPrevio: string | null = null,
 ): Promise<string> {
+  // Reintento después de un ContenedorPendienteError: retomar el mismo
+  // contenedor en vez de subir el video de nuevo.
+  if (contenedorPrevio) {
+    const estado = await estadoContenedorPrevio(contenedorPrevio, config, fetchImpl)
+    if (estado === 'FINISHED') return await publicarContenedor(contenedorPrevio, config, fetchImpl)
+    if (estado === 'IN_PROGRESS') {
+      await esperarContenedorListo(contenedorPrevio, config, fetchImpl, sleepMs)
+      return await publicarContenedor(contenedorPrevio, config, fetchImpl)
+    }
+  }
   const creationId = await crearContenedorReel(videoUrl, caption, coverUrl, config, fetchImpl)
   await esperarContenedorListo(creationId, config, fetchImpl, sleepMs)
   return await publicarContenedor(creationId, config, fetchImpl)
