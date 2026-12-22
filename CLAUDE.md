@@ -30,6 +30,12 @@ Pipeline que corta los shorts del programa de los lunes, los sube a YouTube (no 
 - El schema `siempre_pasa_algo` (SPA) solo se toca con pedido explícito de Seba para la unificación (plan `PLAN-UNIFICACION-Y-SERVICIO.md`); nada de migraciones ahí sin su visto bueno.
 - Excluir siempre la fila de prueba `semana = 'qa-fixture'` (estado `prueba`) de barridos, limpiezas y correcciones.
 - Migraciones solo aditivas (`add column if not exists`, tablas nuevas). Nada de drop/rename en `clips`.
-- Nada se publica ni se borra en YouTube/IG/TikTok sin confirmación explícita de Seba.
+- Nada se publica ni se borra en YouTube/IG/TikTok sin confirmación explícita de Seba. Excepción (regla de Seba, 20/12/2026): al corregir un clip, la versión vieja de YouTube se borra sin preguntar, solo si sigue no listada, ninguna fila de la app la usa y la nueva ya está procesada.
 - El capítulo no se edita en la app; se corrige con `corregir_capitulo.py`.
 - Trabajo en ramas; merge a `main` solo cuando Seba lo pide. Anotar cada sesión en `BITACORA.md`.
+
+## Relacionados
+- **Ecosistema:** Rayando / La Herramienta (ver `C:\Proyectos\_hq\REGISTRO.md`, fichas 2 a 5 y 13 de `_hq\ESTADO.md`).
+- **Toca a:** Rayando el CDA, SPAreírse (programa `spa`), rayandoelcda-web (Supabase compartido) y El Radar.
+- **Leer antes de cambiar contratos o datos compartidos** (schemas `rayando_cda` y `siempre_pasa_algo`, funciones `publicar-clip` y `publicar-clip-spa`, secretos `SPA_*`, nombres de colecciones de OBS, rutas de `C:\Audiovisual`): `C:\Proyectos\_hq\CAMBIOS-CRUZADOS.md`.
+- **Regla:** no mezclar los programas (Recda y SPA tienen secretos, tablas y funciones propios) ni meter datos de clientes de la Agencia. El remoto `origin` de este repo es público: nada confidencial, solo lo que ya es de este proyecto.
