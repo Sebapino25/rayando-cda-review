@@ -284,3 +284,20 @@
 - OK de Seba (tarjeta «Pasarlo a producción»). Antes de fusionar: sin «Activar La Herramienta», cuñas en vivo ni `auto_procesar` corriendo (tarea programada deshabilitada). Producción tenía sin commit la entrada del cap. 88 en esta bitácora y la regla de borrado + «Relacionados» en `CLAUDE.md`: se pasaron tal cual a la rama (8e0e239; copia en `C:\Audiovisual\la-herramienta\respaldos-app\produccion-sin-commit-2026-12-22.patch`) y se verificó que quedaran en main antes de soltar la copia apartada.
 - `main` c65e8b0 -> 8e0e239 por fast-forward (sin reescribir historia), incluidos 7 commits de bitácora que estaban solo en local. Push a `privado` y `origin` (f3d0367 -> 8e0e239). Diff revisado antes del push (`origin` es público): sin claves ni datos de otras marcas. Pruebas completas: 20 de 20 OK. Para volver atrás: `git revert` de 6dc7f07..8e0e239 o `IA_PROVEEDOR=api` en `pipeline/.env`.
 - Verificado desde `rayando-cda` con Python 3.12.10 y el PATH de `activar-herramienta.ps1`, sin variables de la sesión de Claude: Rayando y `--programa spa` cargan `ia_cliente` y una llamada mínima sale por la suscripción (2,7 s y 2,3 s) aunque la API key está cargada. No se procesó ni subió nada.
+
+## 22/12/2026 (tarde) — Error de Instagram «no llegó a FINISHED en 110000ms» en SPA
+- Causa: Instagram tardó más de 110 s en procesar el clip 1 del cap. 11 de SPA y la función se rindió (Supabase corta las Edge Functions a los 150 s, así que no se puede esperar más dentro de una llamada). No es el token.
+- Arreglo: columna `instagram_contenedor_id` en `rayando_cda.clips` y `siempre_pasa_algo.clips` (migración `pipeline/migracion_instagram_contenedor_id.sql`, ya aplicada). Si IG no termina a tiempo, se guarda el contenedor; al reintentar se retoma ese mismo contenedor y no se duplica el Reel. Si lo único pendiente es IG, no se manda correo de alerta.
+- Commit 3fa0c38 en `estadio-final` (sin push). Tests de `publicar-clip`: 53 de 53 OK.
+- Desplegado desde el worktree `estadio`: `publicar-clip` v61 y `publicar-clip-spa` v26.
+- Ojo: `estadio-final` sigue sin fusionar a `main`; lo que está en producción sale de esa rama.
+
+## 25/12/2026 — Merge del arreglo de Instagram a main y pendientes de contenido
+- Pedido de Seba: resolver lo pendiente de contenidos y fusionar el arreglo de Instagram; TikTok queda pendiente (sin tocar).
+- `estadio-final` (3fa0c38) fusionada a `main` con merge commit en la rama `merge-instagram` (worktree `ia-suscripcion`) y luego fast-forward de `main` en producción. Entra el arreglo de Instagram (retomar el contenedor; consultas cada 8 s) y el flujo Estadio (`pipeline/estadio.py` y `estadio.ps1`, archivos nuevos que no tocan el pipeline de los lunes). Así el código de `publicar-clip` en main coincide con lo desplegado (v61 y `publicar-clip-spa` v26). No se redesplegó nada.
+- Pruebas sobre el merge: Deno `publicar-clip` 53 de 53 OK; Python 20 de 20 OK; `estadio.py` compila. Migraciones de la rama ya aplicadas en la base (`instagram_contenedor_id` en los dos schemas; `youtube_video_id` acepta null en Recda).
+- Diff revisado antes del push a `origin` (público): sin claves ni IDs; solo rutas locales.
+- Ojo: `estadio.py` llama a la API de Anthropic directo (no pasa por `ia_cliente.py`), así que sin crédito en la API no funciona. Pendiente si se vuelve a usar.
+- YouTube de SPA: borrado `nuUlEL0TrQA` (versión vieja no listada del clip 11 del cap. 9; la nueva `hyXNPXIFFU0` es pública y ninguna fila de la app usaba la vieja). OK de Seba en el pedido.
+- Clip 4 del cap. 9 de SPA: ya no tenía «CANDIDATO 04»; tiene título («Chupete se respeta») y lo publicó Cristián el 1 dic. Nada que hacer.
+- Cap. 88 (lun 21 dic) sí está procesado: 6 clips (5 pendientes y el 6 aprobado sin publicar). No hay grabaciones de Recda sin procesar. En SPA quedan dos grabaciones cortas del dom 20 dic (`2026-12-20 15-04-00.mkv` y `15-06-37.mkv`), parecen pruebas: no se procesaron.
