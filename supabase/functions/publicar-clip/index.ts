@@ -3,7 +3,7 @@ import { enviarAlerta } from '../_shared/email.ts'
 import { excedeLimite, VENTANA_MINUTOS_PIN, MAX_INTENTOS_PIN } from './pin.ts'
 import { obtenerAccessTokenYoutube, publicarYoutube } from './youtube.ts'
 import { descripcionConCapitulo, descripcionEnVivo, lineaEnlace } from './capitulo.ts'
-import { publicarHistoria, publicarReel } from './instagram.ts'
+import { ContenedorPendienteError, publicarHistoria, publicarReel } from './instagram.ts'
 import { publicarTiktok, obtenerCreatorInfoParaUI, consultarEstadoPublicacion, TikTokPostOpciones } from './tiktok.ts'
 import { publicarReelFacebook } from './facebook.ts'
 import { configPrograma, normalizarPrograma, secretosFaltantes } from './programa.ts'
@@ -277,7 +277,10 @@ Deno.serve(async (req: Request) => {
   // modo 'historia' (cuñas en vivo): YouTube pasa a público como Short y en
   // Instagram va como historia, no como Reel. Facebook y TikTok no corren.
   const modoHistoria = body.modo === 'historia'
-  const publicarYoutubeFlag = programa.youtube.activo
+  // Clips del estadio (pipeline/estadio.py): no pasan por YouTube (cuota de ~6 subidas al
+  // día por canal). Sin youtube_video_id se publican solo en Instagram y Facebook.
+  const sinYoutubeEstadio = (reclamada.razon ?? '').startsWith('[ESTADIO]') && !reclamada.youtube_video_id
+  const publicarYoutubeFlag = programa.youtube.activo && !sinYoutubeEstadio
   // instagram_manual (cuñas en vivo): la API de Instagram no deja poner el sticker de
   // enlace, así que la historia la sube la persona desde la app (compartir -> Instagram)
   // con el link copiado. Aquí solo se marca, para que un reintento no la duplique.
@@ -287,6 +290,7 @@ Deno.serve(async (req: Request) => {
   const publicarTiktokFlag = programa.tiktokPermitido && Deno.env.get('PUBLICAR_TIKTOK') === 'true' && !modoHistoria
 
   const errores: string[] = []
+  let instagramPendiente = false
   const actualizacion: Record<string, unknown> = {}
   if (instagramManual && !reclamada.instagram_media_id) actualizacion.instagram_media_id = 'historia-manual'
 
@@ -373,10 +377,24 @@ Deno.serve(async (req: Request) => {
           // (SPA: 110 s, porque Facebook ya usó parte del presupuesto.)
           containerTimeoutMs: programa.instagram.containerTimeoutMs,
         },
+        undefined,
+        undefined,
+        reclamada.instagram_contenedor_id ?? null,
       )
       actualizacion.instagram_media_id = mediaId
+      actualizacion.instagram_contenedor_id = null
     } catch (e) {
-      errores.push(`Instagram: ${e instanceof Error ? e.message : String(e)}`)
+      if (e instanceof ContenedorPendienteError) {
+        // Instagram sigue procesando: guardar el contenedor para retomarlo
+        // en el próximo intento (no se sube el video de nuevo ni se duplica).
+        actualizacion.instagram_contenedor_id = e.creationId
+        instagramPendiente = true
+        errores.push(
+          'Instagram todavía está procesando el video (lo demás ya quedó). Vuelve a apretar «Publicar en redes» en 1 o 2 minutos: retoma el mismo video y no se duplica.',
+        )
+      } else {
+        errores.push(`Instagram: ${e instanceof Error ? e.message : String(e)}`)
+      }
     }
   }
 
@@ -437,8 +455,14 @@ Deno.serve(async (req: Request) => {
 
   if (errores.length > 0) {
     await supabase.from('clips').update({ ...actualizacion, publicando_en: null }).eq('id', clipId)
-    await enviarAlerta(`${programa.nombre}: falló la publicación de un clip (${clipId})`, errores.join('\n'))
-    return new Response(JSON.stringify({ error: errores.join(' | ') }), { status: 502, headers: jsonHeaders })
+    // Si lo único pendiente es Instagram procesando, no es una falla: sin correo de alerta.
+    if (!(instagramPendiente && errores.length === 1)) {
+      await enviarAlerta(`${programa.nombre}: falló la publicación de un clip (${clipId})`, errores.join('\n'))
+    }
+    return new Response(JSON.stringify({ error: errores.join(' | '), instagram_pendiente: instagramPendiente }), {
+      status: 502,
+      headers: jsonHeaders,
+    })
   }
 
   const { data: publicado, error: finalError } = await supabase
