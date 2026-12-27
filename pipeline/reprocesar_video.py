@@ -1,6 +1,6 @@
 """Cierra el loop de corrección de video pedida por el equipo editorial:
 busca en rayando_cda.clips las filas con estado='correccion_video', usa la
-API de Anthropic (interpretar_correccion) para interpretar comentarios_video
+IA (interpretar_correccion: suscripción de Claude, API de respaldo) para leer comentarios_video
 contra la transcripción completa del programa y, si hay confianza, rehace
 el clip, lo sube como nuevo video no listado de YouTube y actualiza la fila
 (estado vuelve a 'pendiente').
@@ -41,7 +41,7 @@ import programa_cli  # noqa: F401  (antes de config: fija PROGRAMA)
 import config
 import cortar_clip
 import publicar
-from correlacionar_clip import candidata_mas_parecida, encontrar_carpetas_candidatas
+from correlacionar_clip import _normalizar, candidata_mas_parecida, encontrar_carpetas_candidatas
 from interpretar_correccion import InterpretacionError, interpretar_correccion
 
 try:
@@ -111,7 +111,7 @@ def decidir(row: dict) -> DecisionReproceso:
     except InterpretacionError as e:
         return DecisionReproceso(
             carpeta=carpeta, nuevo_inicio=None, nuevo_fin=None,
-            motivo_abort=f"Falló la interpretación del pedido con la API de Anthropic: {e}",
+            motivo_abort=f"Falló la interpretación del pedido con la IA (suscripción y API): {e}",
         )
 
     if not interpretacion.confianza:
@@ -132,7 +132,7 @@ def decidir(row: dict) -> DecisionReproceso:
 
 def buscar_pendientes(supabase, clip_id: str | None) -> list[dict]:
     columnas = (
-        "id,semana,estado,comentarios_video,transcripcion_original,"
+        "id,semana,estado,comentarios_video,transcripcion,transcripcion_original,"
         "titulo,youtube_titulo,youtube_descripcion,youtube_video_id,created_at,"
         "timestamp_inicio,timestamp_fin"
     )
@@ -356,6 +356,15 @@ def _ejecutar_recorte(carpeta: Path, video_path: Path, nuevo_inicio: float, nuev
     return vertical_path, transcripcion_texto
 
 
+def subtitulos_editados(row: dict) -> bool:
+    """True si el equipo editó el texto de los subtítulos en la app y ese
+    cambio todavía no se aplicó al video (mismo criterio que
+    reprocesar_subtitulos)."""
+    if "transcripcion" not in row:
+        return False
+    return _normalizar(row.get("transcripcion")) != _normalizar(row.get("transcripcion_original"))
+
+
 def procesar_fila(row: dict, apply: bool) -> bool:
     """Procesa una fila estado='correccion_video'. Devuelve True si se
     corrigió con éxito (o si en dry-run no hubiera nada que abortar),
@@ -375,6 +384,16 @@ def procesar_fila(row: dict, apply: bool) -> bool:
         return False
 
     cambia_corte = decision.nuevo_inicio is not None and decision.nuevo_fin is not None
+    if cambia_corte and subtitulos_editados(row):
+        # Re-cortar reescribe transcripcion con el texto del corte nuevo: los
+        # subtítulos que el equipo corrigió en la app se perderían en silencio
+        # (pasó con el clip 2 del cap. 88). Mejor no tocar nada y avisar.
+        motivo = ("El clip también tiene subtítulos editados en la app y el pedido cambia el corte: "
+                  "al re-cortar se perderían esas correcciones. Aplicarlo a mano (pedírselo a Claude).")
+        print(f"  ABORTADO: {motivo} (no se tocó ningún archivo)")
+        if apply:
+            registrar_fallo(row, motivo)
+        return False
     print(f"  Carpeta local: {decision.carpeta}")
     if cambia_corte:
         print(f"  Nuevo rango: {cortar_clip.format_hhmmss(decision.nuevo_inicio)} -> {cortar_clip.format_hhmmss(decision.nuevo_fin)}")
