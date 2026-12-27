@@ -301,3 +301,12 @@
 - YouTube de SPA: borrado `nuUlEL0TrQA` (versión vieja no listada del clip 11 del cap. 9; la nueva `hyXNPXIFFU0` es pública y ninguna fila de la app usaba la vieja). OK de Seba en el pedido.
 - Clip 4 del cap. 9 de SPA: ya no tenía «CANDIDATO 04»; tiene título («Chupete se respeta») y lo publicó Cristián el 1 dic. Nada que hacer.
 - Cap. 88 (lun 21 dic) sí está procesado: 6 clips (5 pendientes y el 6 aprobado sin publicar). No hay grabaciones de Recda sin procesar. En SPA quedan dos grabaciones cortas del dom 20 dic (`2026-12-20 15-04-00.mkv` y `15-06-37.mkv`), parecen pruebas: no se procesaron.
+
+## 27/12/2026 — Botón «Aplicar correcciones» (rama `aplicar-correcciones`, sin fusionar)
+- Pedido de Seba: que al pedir «aplica los cambios» el PC aplique solo las correcciones de la app, sin créditos de la API ni pantallazos.
+- Diagnóstico: hoy no corrió nada porque la tarea `RayandoCDA_AutoProcesar` está deshabilitada (modo manual) y «Activar La Herramienta» no se abre desde el 22 dic (último registro en `loop.log`: 22/12 10:04). Las correcciones ya no dependen de la API: `interpretar_correccion` va por la suscripción (`ia_cliente`) y los subtítulos no usan IA. Lo único que sigue en la API directa es `estadio.py`.
+- En la base había un solo pedido real: clip 2 del cap. 88 (`correccion_video` «Partir 4 segundos antes y dejar 10 al final» + subtítulos editados). Los otros 4 «pendientes» son clips sin revisar, sin pedido.
+- Hallazgo: si un clip pide recorte y además tiene subtítulos editados, `reprocesar_video` re-cortaba y pisaba la transcripción editada. Ahora aborta y avisa (prueba nueva en `test_reprocesar_video_decision.py`).
+- Nuevo `pipeline/aplicar_correcciones.ps1`: corre una vez `reprocesar_video.py --apply` (todos, reintenta fallidos) y `reprocesar_subtitulos.py --apply` para Recda y SPA, con resumen; `-Revisar` no cambia nada; comparte la traba con «Activar». Probado en modo `-Revisar`: la IA respondió por suscripción (56 s) y propuso 426,4 → 465,7 s para el clip 2. Pruebas Python: 19 de 19 OK.
+- CLAUDE.md: cuando Seba pida aplicar los cambios, correr el script.
+- Falta: OK de Seba, merge a main, `git pull --ff-only` en producción y crear el acceso directo «Aplicar correcciones» en el Escritorio.
