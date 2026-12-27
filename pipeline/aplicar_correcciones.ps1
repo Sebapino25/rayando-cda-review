@@ -1,6 +1,7 @@
 ﻿# Aplica AHORA, una sola vez, las correcciones pedidas en la app (Recda y SPA)
-# y cierra. Es el botón «Aplicar correcciones» del Escritorio, y lo que corre
-# Claude cuando Seba dice «aplica los cambios» (ver CLAUDE.md).
+# y cierra. Es el primer paso de «Activar La Herramienta» (activar_herramienta.ps1
+# lo corre apenas se abre), y lo que corre Claude cuando Seba dice «aplica los
+# cambios» con la ventana cerrada (ver CLAUDE.md).
 #
 # Qué aplica (lo mismo que hace «Activar La Herramienta» cada 5 min, pero sin
 # esperar ni quedarse abierto):
@@ -20,11 +21,13 @@
 #   ... -Revisar          solo muestra qué haría (no corta, no sube, no toca la base)
 #   ... -Programa rayando solo Recda (o spa); por defecto los dos
 #   ... -SinPausa         no espera Enter al final (para Claude o tareas)
+#   ... -SinTraba         no toma la traba (solo para activar_herramienta.ps1, que ya la tiene)
 # Código de salida: 0 = todo bien (haya o no habido trabajo), 1 = algo falló.
 param(
     [switch]$Revisar,
     [ValidateSet("todos", "rayando", "spa")][string]$Programa = "todos",
-    [switch]$SinPausa
+    [switch]$SinPausa,
+    [switch]$SinTraba
 )
 
 $ErrorActionPreference = "Continue"
@@ -42,8 +45,12 @@ function Terminar($codigo) {
 
 # Misma traba que «Activar La Herramienta»: si esa ventana está abierta, ella
 # ya aplica las correcciones y no conviene correr dos reprocesos a la vez.
-$mutex = New-Object System.Threading.Mutex($false, "Local\LaHerramientaRecda")
-try { $libre = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $libre = $true }
+$mutex = $null
+$libre = $true
+if (-not $SinTraba) {
+    $mutex = New-Object System.Threading.Mutex($false, "Local\LaHerramientaRecda")
+    try { $libre = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $libre = $true }
+}
 if (-not $libre) {
     Write-Host "«Activar La Herramienta» está abierta: ella aplica las correcciones cada 5 minutos." -ForegroundColor Yellow
     Write-Host "Mira esa ventana, o ciérrala y vuelve a usar este botón." -ForegroundColor Yellow
@@ -113,5 +120,5 @@ if ($huboFallo) {
 } elseif (-not $Revisar) {
     Escribir "`nListo. Revisa los clips en la app." "Green"
 }
-try { $mutex.ReleaseMutex() } catch {}
+if ($mutex) { try { $mutex.ReleaseMutex() } catch {} }
 Terminar ($(if ($huboFallo) { 1 } else { 0 }))
