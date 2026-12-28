@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
-import { ClockCounterClockwise, ListChecks, ArrowsClockwise, SpinnerGap, Question, CheckCircle, Archive } from '@phosphor-icons/react'
+import { ClockCounterClockwise, ListChecks, ArrowsClockwise, SpinnerGap, Question, CheckCircle, Archive, FilmSlate } from '@phosphor-icons/react'
+import EncargosTab from './components/EncargosTab'
 import { supabase } from './lib/supabaseClient'
 import { PROGRAMA } from './lib/programa'
 import { ORDER_COLUMN, RESERVA_DIAS } from './lib/constants'
@@ -68,6 +69,7 @@ function App() {
   const [historyClips, setHistoryClips] = useState([])
   const [reservaClips, setReservaClips] = useState([])
   const [publishedClips, setPublishedClips] = useState([])
+  const [encargosPendientes, setEncargosPendientes] = useState(0)
   // Cuñas ya publicadas en YouTube cuya historia de Instagram (con enlace) falta
   // compartir a mano. Se guarda en sessionStorage: al volver de Instagram el
   // navegador puede recargar la página.
@@ -172,7 +174,11 @@ function App() {
     if (tab === 'pendientes') loadPending()
     else if (tab === 'historial') loadHistory()
     else if (tab === 'reserva') loadReserva()
-    else loadPublished()
+    else if (tab === 'encargos') {
+      // La pestaña de encargos carga lo suyo (EncargosTab).
+      setError('')
+      setLoading(false)
+    } else loadPublished()
   }, [reviewer, tab, loadPending, loadHistory, loadReserva, loadPublished])
 
   useEffect(() => {
@@ -585,11 +591,34 @@ function App() {
               </span>
             )}
           </button>
+          {PROGRAMA.encargos && (
+            <button
+              type="button"
+              onClick={() => setTab('encargos')}
+              className={`col-span-2 h-11 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 px-1 cursor-pointer transition-colors ${
+                tab === 'encargos' ? 'bg-white text-primary' : 'bg-white/10 text-white/85'
+              }`}
+            >
+              <FilmSlate size={16} weight="bold" className="shrink-0" />
+              <span className="truncate">Encargos</span>
+              {encargosPendientes > 0 && (
+                <span
+                  className={`ml-0.5 rounded-full text-[10px] font-bold px-1.5 min-w-[1.1rem] text-center shrink-0 ${
+                    tab === 'encargos' ? 'bg-primary text-white' : 'bg-white/20 text-white'
+                  }`}
+                >
+                  {encargosPendientes}
+                </span>
+              )}
+            </button>
+          )}
         </nav>
       </header>
 
       <main className="flex-1 max-w-2xl mx-auto w-full px-4 py-5 flex flex-col gap-4 pb-safe">
-        {loading && (
+        {tab === 'encargos' && <EncargosTab reviewer={reviewer} onPendientes={setEncargosPendientes} />}
+
+        {loading && tab !== 'encargos' && (
           <div className="flex items-center justify-center gap-2 text-muted-foreground py-16">
             <SpinnerGap size={20} className="animate-spin" />
             Cargando...

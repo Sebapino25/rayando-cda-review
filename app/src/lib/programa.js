@@ -18,6 +18,7 @@ const PROGRAMAS = {
     marcaManual: false, // botón "Ya lo publiqué" para marcar sin publicar por API
     limpiezaAutomatica: true, // limpiar_clips.py borra la reserva a los RESERVA_DIAS
     guia: true,
+    encargos: true, // pestaña «Encargos» (edición por encargo, crear-encargo pide PIN)
     // cuñas en vivo: link del sticker de la historia de Instagram (se pega a mano)
     enVivoUrl: 'https://www.youtube.com/@rayandoelcda/live',
   },
