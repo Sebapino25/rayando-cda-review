@@ -2,7 +2,7 @@
 -- El equipo pega una carpeta de Drive y una instrucción (texto o audio); el PC
 -- descarga, la Agencia edita y el video queda pendiente de aprobación.
 -- Solo aditiva e idempotente: tabla nueva, nada se toca en clips.
--- SIN APLICAR: esperando el visto bueno de Seba.
+-- Aplicada contra el proyecto real el 28/12/2026 (OK de Seba).
 
 create table if not exists rayando_cda.encargos (
     id uuid primary key default gen_random_uuid(),
