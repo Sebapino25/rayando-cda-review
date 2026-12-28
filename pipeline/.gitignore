@@ -11,3 +11,6 @@ logs_auto/
 .env.*
 !.env.example
 youtube_token*.json
+
+# Permiso de lectura de Drive para Encargos (encargos.py --autorizar-drive)
+drive_token.json

@@ -1,0 +1,192 @@
+"""Prueba AISLADA de encargos.py (nunca toca Supabase, Drive, YouTube ni la Agencia):
+
+(a) elige el encargo más antiguo por tomar y retoma uno colgado,
+(b) reclama de forma atómica (si otro lo tomó, no hace nada) y sube la versión,
+(c) arma el pedido para la Agencia con los cambios pedidos solo desde la v2,
+(d) lee resultado.json y no acepta un «ok» sin video,
+(e) el flujo completo deja el encargo «pendiente» con el video, o «error» con el motivo,
+(f) reconoce links de carpeta de Drive y videos por extensión.
+
+Uso:
+    python test_encargos.py
+"""
+from __future__ import annotations
+
+import json
+import tempfile
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+import encargos
+
+AHORA = datetime(2026, 12, 28, 12, 0, tzinfo=timezone.utc)
+
+
+def fila(**kw):
+    base = {"id": "a1b2c3d4-0000", "estado": "nuevo", "creado_en": "2026-12-28T10:00:00+00:00",
+            "version": 0, "pedido_por": "René", "drive_url": "https://drive.google.com/drive/folders/abc",
+            "instruccion": "Previa de la U", "formato": "vertical", "duracion_objetivo_seg": 60}
+    base.update(kw)
+    return base
+
+
+class FakeQuery:
+    def __init__(self, sb, op, datos=None):
+        self.sb, self.op, self.datos, self.filtros = sb, op, datos, {}
+
+    def select(self, *_):
+        return self
+
+    def in_(self, *_):
+        return self
+
+    def order(self, *_):
+        return self
+
+    def limit(self, *_):
+        return self
+
+    def eq(self, k, v):
+        self.filtros[k] = v
+        return self
+
+    def execute(self):
+        class R:
+            pass
+        r = R()
+        if self.op == "select":
+            r.data = list(self.sb.filas)
+        else:
+            self.sb.updates.append((self.filtros, self.datos))
+            hits = [f for f in self.sb.filas if all(f.get(k) == v for k, v in self.filtros.items())]
+            for f in hits:
+                f.update(self.datos)
+            r.data = [dict(f) for f in hits]
+        return r
+
+
+class FakeSB:
+    def __init__(self, filas):
+        self.filas, self.updates = filas, []
+
+    def table(self, _):
+        sb = self
+
+        class T:
+            def select(self, *_):
+                return FakeQuery(sb, "select")
+
+            def update(self, datos):
+                return FakeQuery(sb, "update", datos)
+        return T()
+
+
+def test_elegir():
+    viejo = fila(id="1", creado_en="2026-12-28T09:00:00+00:00")
+    nuevo = fila(id="2", creado_en="2026-12-28T11:00:00+00:00", estado="cambios")
+    assert encargos.elegir_encargo([nuevo, viejo], AHORA)["id"] == "1"
+    en_curso = fila(id="3", estado="editando", tomado_en=(AHORA - timedelta(hours=1)).isoformat())
+    assert encargos.elegir_encargo([en_curso], AHORA) is None
+    colgado = fila(id="4", estado="editando", tomado_en=(AHORA - timedelta(hours=5)).isoformat())
+    assert encargos.elegir_encargo([en_curso, colgado], AHORA)["id"] == "4"
+    print("OK (a) elegir encargo")
+
+
+def test_reclamar():
+    sb = FakeSB([fila(version=1, estado="cambios")])
+    with patch.object(encargos, "_ahora", return_value=AHORA):
+        e = encargos.tomar_encargo(sb)
+    assert e["estado"] == "descargando" and e["version"] == 2
+    assert sb.updates[0][0] == {"id": "a1b2c3d4-0000", "estado": "cambios"}
+    sb2 = FakeSB([fila()])
+    sb2.filas[0]["estado"] = "nuevo"
+    with patch.object(FakeQuery, "execute", side_effect=[type("R", (), {"data": [fila()]})(),
+                                                          type("R", (), {"data": []})()]):
+        assert encargos.tomar_encargo(sb2) is None  # otro PC lo tomó entre medio
+    assert encargos.tomar_encargo(FakeSB([fila()]), dry_run=True)["estado"] == "nuevo"
+    print("OK (b) reclamo atómico")
+
+
+def test_pedido():
+    m, s = Path("m"), Path("s")
+    p1 = encargos.armar_pedido(fila(version=1, comentario_revision="viejo"), "Previa", m, s)
+    assert p1["cambios_pedidos"] is None and p1["cliente"] == "rayando-el-cda"
+    p2 = encargos.armar_pedido(fila(version=2, comentario_revision="sacar el bus"), "Previa", m, s)
+    assert p2["cambios_pedidos"] == "sacar el bus"
+    assert set(p2) == set(encargos.CONTRATO_AGENCIA["pedido"])
+    print("OK (c) pedido a la Agencia")
+
+
+def test_resultado():
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        assert not encargos.leer_resultado(d)["ok"]
+        (d / "resultado.json").write_text(json.dumps({"ok": True, "video": str(d / "no.mp4")}), encoding="utf-8")
+        assert "no está" in encargos.leer_resultado(d)["error"]
+        (d / "v.mp4").write_bytes(b"x")
+        (d / "resultado.json").write_text(json.dumps({"ok": True, "video": str(d / "v.mp4")}), encoding="utf-8")
+        assert encargos.leer_resultado(d)["ok"]
+    print("OK (d) leer resultado")
+
+
+def test_flujo():
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        sb = FakeSB([fila(estado="descargando", version=1)])
+        encargo = dict(sb.filas[0])
+
+        def fake_drive(url, destino):
+            destino.mkdir(parents=True, exist_ok=True)
+            (destino / "a.mp4").write_bytes(b"x")
+            return [destino / "a.mp4"]
+
+        def fake_agencia(pedido_path, log_path):
+            pedido = json.loads(pedido_path.read_text(encoding="utf-8"))
+            assert pedido["instruccion"] == "Previa de la U"
+            out = Path(pedido["salida_dir"])
+            (out / "final.mp4").write_bytes(b"x")
+            (out / "resultado.json").write_text(json.dumps(
+                {"ok": True, "video": str(out / "final.mp4"), "duracion_seg": 58.2, "resumen": "OK"}), encoding="utf-8")
+
+        with patch.object(encargos, "ENCARGOS_DIR", d), \
+             patch.object(encargos, "descargar_drive", fake_drive), \
+             patch.object(encargos, "llamar_agencia", fake_agencia), \
+             patch.object(encargos, "subir_resultado", lambda e, r: {"estado": "pendiente", "duracion_seg": r["duracion_seg"]}):
+            encargos.procesar(encargo, sb)
+        assert sb.filas[0]["estado"] == "pendiente" and sb.filas[0]["duracion_seg"] == 58.2
+
+        sb = FakeSB([fila(estado="descargando", version=1)])
+
+        def agencia_falla(pedido_path, log_path):
+            out = json.loads(pedido_path.read_text(encoding="utf-8"))["salida_dir"]
+            Path(out, "resultado.json").write_text(json.dumps({"ok": False, "error": "Material muy oscuro"}), encoding="utf-8")
+
+        with patch.object(encargos, "ENCARGOS_DIR", d), \
+             patch.object(encargos, "descargar_drive", fake_drive), \
+             patch.object(encargos, "llamar_agencia", agencia_falla), \
+             patch.object(encargos, "_supabase", lambda: sb), \
+             patch.object(encargos, "tomar_encargo", lambda s, dry_run=False: dict(sb.filas[0])), \
+             patch("sys.argv", ["encargos.py"]):
+            assert encargos.main() == 1
+        assert sb.filas[0]["estado"] == "error" and "oscuro" in sb.filas[0]["detalle_estado"]
+    print("OK (e) flujo completo")
+
+
+def test_drive_y_videos():
+    assert encargos.id_carpeta_drive("https://drive.google.com/drive/u/1/folders/AbC_9-x?usp=sharing") == "AbC_9-x"
+    assert encargos.id_carpeta_drive("https://drive.google.com/open?id=Zz1") == "Zz1"
+    assert encargos.es_video("IMG_1.MOV") and not encargos.es_video("nota.txt")
+    t = encargos.titulo_youtube("x" * 100, 2)
+    assert t.startswith("Encargo: ") and t.endswith("(v2)") and len(t) < 100
+    print("OK (f) Drive y videos")
+
+
+if __name__ == "__main__":
+    test_elegir()
+    test_reclamar()
+    test_pedido()
+    test_resultado()
+    test_flujo()
+    test_drive_y_videos()
+    print("\nTodo OK")
