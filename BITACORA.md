@@ -307,7 +307,7 @@
 - YouTube nuevo: 1 yaaEJgcgVTY, 2 K6qHzAhoNRk, 3 OAFfLhOz1aI, 4 VnxLXQdupKs, 5 OOD46Uj9kvQ. Borrados los viejos (regla del 20/12): gkKcYA737lI, ddo3EJgWFW0, H6UBcO4DGGM, hUF42bjjczU, fB1Bp_q0B3U y el intermedio 4zFN8dxbpBU.
 - Ojo: un pedido de corte escrito en un clip pendiente no lo toma «Activar La Herramienta» si no queda en estado correccion_video (se puso a mano). El recorte regenera los subtítulos, así que hubo que volver a aplicar las correcciones del clip 2.
 
-## 27/12/2026 — Un solo botón «Activar La Herramienta» que aplica las correcciones de Recda y SPA al abrirse (rama `aplicar-correcciones`, sin fusionar)
+## 27/12/2026 — Un solo botón «Activar La Herramienta» que aplica las correcciones de Recda y SPA al abrirse (rama `aplicar-correcciones`, en main desde el 29/12)
 - Pedido de Seba: que al pedir «aplica los cambios» el PC aplique solo las correcciones de la app, sin créditos de la API ni pantallazos.
 - Diagnóstico: hoy no corrió nada porque la tarea `RayandoCDA_AutoProcesar` está deshabilitada (modo manual) y «Activar La Herramienta» no se abre desde el 22 dic (último registro en `loop.log`: 22/12 10:04). Las correcciones ya no dependen de la API: `interpretar_correccion` va por la suscripción (`ia_cliente`) y los subtítulos no usan IA. Lo único que sigue en la API directa es `estadio.py`.
 - En la base había un solo pedido real: clip 2 del cap. 88 (`correccion_video` «Partir 4 segundos antes y dejar 10 al final» + subtítulos editados). Los otros 4 «pendientes» son clips sin revisar, sin pedido.
@@ -332,3 +332,9 @@
 - **Resumen** `resumen-catalan` (8:07, horizontal, sin subtítulos, 7 rótulos de pregunta en rosa y celeste de SPA, título y cierre con logo SPA): fila `f38e6a5b-9e0f-462a-b0e8-4a95200f9f68` pendiente, solo YouTube (`instagram_media_id`/`facebook_video_id` = `solo-youtube`; `publicar-clip-spa` importa el mismo código, así que respeta la marca), YouTube no listado `BUh0sBvBT_0`, video de la app en 540p, `transcripcion_original = transcripcion`.
 - Imágenes de apoyo (sin licencia libre; en Commons no hay fotos de Catalán): Catalán con la Roja n.º 21 (Getty Images y Photosport, vía dalealbo.cl) y la gráfica «Bienvenido Matías» de Colo-Colo (vía Cooperativa.cl). Van con crédito en pantalla.
 - Nada publicado ni aprobado. Las 3 cuñas en vivo SPA de esta conferencia (`vivo-01` a `vivo-03`, pendientes) no se tocaron.
+
+## 29/12/2026 (noche) — «Activar La Herramienta» único en producción
+- Fusionada `aplicar-correcciones` en main (c326caa) con OK de Seba, después de la prueba de «Edición por encargo». Push a `privado` y `origin`.
+- `C:\Audiovisual\la-herramienta\activar-herramienta.ps1` (el del acceso directo del Escritorio, fuera de la repo) ahora solo llama a `pipeline\activar_herramienta.ps1`. Copia del anterior: `activar-herramienta.ps1.antes-27-12.bak`.
+- Verificado desde producción: test de decisión OK, los dos .ps1 sin errores de sintaxis y `aplicar_correcciones.ps1 -Revisar` sin nada pendiente en Recda ni SPA.
+- Pendiente aparte: conectar los encargos de «Edición por encargo» al botón (otro hilo) y, si Seba lo pide, que Activar procese grabaciones nuevas de SPA.
