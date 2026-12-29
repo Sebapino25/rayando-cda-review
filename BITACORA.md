@@ -338,3 +338,9 @@
 - `C:\Audiovisual\la-herramienta\activar-herramienta.ps1` (el del acceso directo del Escritorio, fuera de la repo) ahora solo llama a `pipeline\activar_herramienta.ps1`. Copia del anterior: `activar-herramienta.ps1.antes-27-12.bak`.
 - Verificado desde producción: test de decisión OK, los dos .ps1 sin errores de sintaxis y `aplicar_correcciones.ps1 -Revisar` sin nada pendiente en Recda ni SPA.
 - Pendiente aparte: conectar los encargos de «Edición por encargo» al botón (otro hilo) y, si Seba lo pide, que Activar procese grabaciones nuevas de SPA.
+
+## 29/12/2026 — Edición por encargo en producción
+- Pestaña «Encargos» en la app (Recda): carpeta de Drive + instrucción escrita o en audio + formato + duración + PIN. Tabla `rayando_cda.encargos` y bucket privado `encargos` (migración `pipeline/migracion_encargos.sql`, aplicada el 28/12 con OK de Seba); Edge Function `crear-encargo` v1 (PIN y límite de intentos compartidos con `publicar-clip`).
+- `pipeline/encargos.py`: toma un encargo, baja Drive (API con `drive_token.json`, que se crea una vez con `python encargos.py --autorizar-drive`; sin eso solo carpetas públicas), transcribe el audio, llama a la Agencia (`py -m tools.audiovisual.encargo_externo`, en `C:\Proyectos\Agencia-del-Barrio`, sin copiar su código) y deja el video «Listo para revisar» (YouTube no listado + mp4 en `clips-video/encargos/`). Nada se publica.
+- «Activar La Herramienta» lo lanza en segundo plano en cada vuelta: uno a la vez y nunca con OBS abierto (log en `logs_auto\encargos_ultimo.log`).
+- Prueba automática del 29/12 con el material de René: reel de 54,7 s aprobado por el control de calidad al primer render, ~45 min de PC.
