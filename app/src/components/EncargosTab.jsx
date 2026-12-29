@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowsClockwise, DownloadSimple, Microphone, Plus, SpinnerGap, Stop, Trash, X } from '@phosphor-icons/react'
 import { supabase } from '../lib/supabaseClient'
+import { PROGRAMA } from '../lib/programa'
 import { downloadUrl } from '../lib/downloadUrl'
 import { AUDIO_MAX_SEG, DURACIONES, EN_CURSO, ESTADOS, REFRESCO_ENCARGOS_MS, esCarpetaDrive, fechaCorta } from '../lib/encargos'
 
@@ -115,6 +116,7 @@ function NuevoEncargo({ reviewer, onCreado, onCerrar }) {
     setEnviando(true)
     setError('')
     const form = new FormData()
+    form.append('programa', PROGRAMA.id)
     form.append('pin', pin.trim())
     form.append('pedido_por', reviewer)
     form.append('drive_url', driveUrl.trim())
@@ -161,7 +163,7 @@ function NuevoEncargo({ reviewer, onCreado, onCerrar }) {
         <span className={`text-xs ${linkMalo ? 'text-destructive' : 'text-muted-foreground'}`}>
           {linkMalo
             ? 'Tiene que ser el link de una carpeta de Google Drive.'
-            : 'La carpeta tiene que estar compartida con la cuenta de Rayando.'}
+            : 'Compártela como «Cualquier persona con el enlace».'}
         </span>
       </label>
 

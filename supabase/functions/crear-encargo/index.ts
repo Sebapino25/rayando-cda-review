@@ -1,12 +1,12 @@
-// Crea un encargo de «Edición por encargo» desde la app (solo Rayando).
-// Pide el mismo PIN que publicar-clip y comparte su límite de intentos
-// (tabla pin_intentos). Recibe multipart/form-data: pin, pedido_por,
+// Crea un encargo de «Edición por encargo» desde la app (Rayando o SPA, campo `programa`).
+// Pide el PIN de publicar de cada programa (PUBLISH_PIN o SPA_PUBLISH_PIN) y comparte el límite de intentos
+// de publicar-clip (tabla pin_intentos del schema del programa). Recibe multipart/form-data: programa, pin, pedido_por,
 // drive_url, instruccion, formato, duracion_objetivo_seg y, opcional, audio.
-// El audio va al bucket privado «encargos»; el PC lo transcribe después.
+// El audio va al bucket privado del programa («encargos» o «encargos-spa»); el PC lo transcribe después.
 import { getSupabaseAdmin } from '../_shared/supabaseAdmin.ts'
 import { enviarAlerta } from '../_shared/email.ts'
 import { excedeLimite, VENTANA_MINUTOS_PIN, MAX_INTENTOS_PIN } from '../publicar-clip/pin.ts'
-import { extensionAudio, validarEncargo } from './validar.ts'
+import { extensionAudio, programaEncargo, validarEncargo } from './validar.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -40,7 +40,9 @@ Deno.serve(async (req: Request) => {
   const pin = texto('pin')
   if (!pin) return responder(400, { error: 'Falta el PIN.' })
 
-  const supabase = getSupabaseAdmin('rayando_cda')
+  const programa = programaEncargo(texto('programa'))
+  if (!programa) return responder(400, { error: 'Programa desconocido.' })
+  const supabase = getSupabaseAdmin(programa.schema)
 
   // --- Límite de intentos (el mismo de publicar-clip) ---
   const desde = new Date(Date.now() - VENTANA_MINUTOS_PIN * 60_000).toISOString()
@@ -51,13 +53,13 @@ Deno.serve(async (req: Request) => {
   if (countError) return responder(500, { error: `No se pudo chequear el límite de intentos: ${countError.message}` })
   if (excedeLimite(intentos ?? 0)) return responder(429, { error: 'Demasiados intentos fallidos, espera unos minutos.' })
 
-  const pinEsperado = Deno.env.get('PUBLISH_PIN')
+  const pinEsperado = Deno.env.get(programa.pinEnv)
   if (!pinEsperado || pin !== pinEsperado) {
     const alcanzaLimite = (intentos ?? 0) + 1 === MAX_INTENTOS_PIN
     await supabase.from('pin_intentos').insert({})
     if (alcanzaLimite) {
       await enviarAlerta(
-        'Rayando el CDA: demasiados intentos de PIN',
+        `${programa.nombre}: demasiados intentos de PIN`,
         `Se alcanzó el límite de intentos de PIN (${MAX_INTENTOS_PIN} en ${VENTANA_MINUTOS_PIN} minutos) en Encargos.`,
       )
     }
@@ -75,7 +77,7 @@ Deno.serve(async (req: Request) => {
   if (audio) {
     audioPath = `instrucciones/${crypto.randomUUID()}.${extensionAudio(audio.type)}`
     const { error: subidaError } = await supabase.storage
-      .from('encargos')
+      .from(programa.bucketAudio)
       .upload(audioPath, audio, { contentType: audio.type, upsert: false })
     if (subidaError) return responder(500, { error: `No se pudo guardar el audio: ${subidaError.message}` })
   }

@@ -1,6 +1,6 @@
 """Edición por encargo: el lado del PC (plan del 27/12/2026, docs/encargos-diseno.md).
 
-Toma UN encargo de rayando_cda.encargos (estado «nuevo» o «cambios»), baja la
+Toma UN encargo de <schema del programa>.encargos (Rayando o SPA, `--programa spa`) (estado «nuevo» o «cambios»), baja la
 carpeta de Drive, transcribe la instrucción en audio si la hay, le pide el video
 a la Agencia del Barrio como proceso aparte y deja el resultado «pendiente» en
 la app (YouTube no listado + mp4 en Storage). Nada se publica.
@@ -12,7 +12,8 @@ resultado. El contrato está en CONTRATO_AGENCIA (abajo).
 Uso:
     python encargos.py                    # procesa a lo más un encargo y termina
     python encargos.py --dry-run          # dice qué tomaría, sin cambiar nada
-    python encargos.py --autorizar-drive  # una vez: permiso de lectura de Drive
+    python encargos.py --programa spa      # lo mismo para SPAreírse (su tabla, su canal, su marca)
+    python encargos.py --autorizar-drive  # una vez: permiso de lectura de Drive (sirve para los dos)
 """
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ import traceback
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import programa_cli  # noqa: F401  (antes de config: fija PROGRAMA)
 import config
 
 try:
@@ -42,7 +44,14 @@ AGENCIA_MODULO = "tools.audiovisual.encargo_externo"
 AGENCIA_TIMEOUT_SEG = 3 * 60 * 60
 DRIVE_TOKEN = Path(__file__).resolve().parent / "drive_token.json"   # en .gitignore (*token*.json)
 DRIVE_SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]
-BUCKET_AUDIO = "encargos"
+# Por programa: bucket del audio de la instrucción y cliente en la Agencia (no se mezclan).
+POR_PROGRAMA = {
+    "rayando": {"bucket_audio": "encargos", "cliente": "rayando-el-cda"},
+    "spa": {"bucket_audio": "encargos-spa", "cliente": "siempre-pasa-algo"},
+}
+_PROG = POR_PROGRAMA.get(config.PROGRAMA, POR_PROGRAMA["rayando"])
+BUCKET_AUDIO = _PROG["bucket_audio"]
+CLIENTE_AGENCIA = _PROG["cliente"]
 STORAGE_MAX_BYTES = 45 * 1024 * 1024      # sobre esto se sube una copia liviana para la app
 EXTENSIONES_VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".3gp", ".webm", ".mts"}
 MAX_ARCHIVOS = 60
@@ -56,7 +65,7 @@ CONTRATO_AGENCIA = {
     "pedido": {
         "id": "uuid del encargo",
         "version": "1, 2, ... (sube con cada «pedir cambios»)",
-        "cliente": "rayando-el-cda",
+        "cliente": "rayando-el-cda | siempre-pasa-algo",
         "instruccion": "texto (escrito o transcrito del audio)",
         "cambios_pedidos": "texto o null: lo que pidió el revisor sobre la versión anterior",
         "formato": "vertical | horizontal",
@@ -259,7 +268,7 @@ def armar_pedido(encargo: dict, instruccion: str, material_dir: Path, salida_dir
     return {
         "id": encargo["id"],
         "version": encargo["version"],
-        "cliente": "rayando-el-cda",
+        "cliente": CLIENTE_AGENCIA,
         "instruccion": instruccion,
         "cambios_pedidos": encargo.get("comentario_revision") if encargo["version"] > 1 else None,
         "formato": encargo["formato"],
@@ -394,8 +403,8 @@ def main() -> int:
     ap.add_argument("--autorizar-drive", action="store_true")
     args = ap.parse_args()
 
-    if config.PROGRAMA != "rayando":
-        _log(f"Encargos solo existe para Rayando (PROGRAMA={config.PROGRAMA}).")
+    if config.PROGRAMA not in POR_PROGRAMA:
+        _log(f"Encargos no existe para PROGRAMA={config.PROGRAMA}.")
         return 0
     if args.autorizar_drive:
         autorizar_drive()

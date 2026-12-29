@@ -38,6 +38,7 @@ const PROGRAMAS = {
     marcaManual: true, // se mantiene "Ya lo publiqué" por si algo se sube a mano
     limpiezaAutomatica: false, // la reserva (Antiguas) se guarda hasta que se publique
     guia: false,
+    encargos: true, // pestaña «Encargos»: su propia tabla (siempre_pasa_algo.encargos) y su PIN (SPA_PUBLISH_PIN)
     enVivoUrl: 'https://www.youtube.com/channel/UCetzYersvsFAAeu26R7kL9g/live',
   },
 }

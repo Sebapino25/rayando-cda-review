@@ -1,5 +1,5 @@
 import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts'
-import { esCarpetaDrive, extensionAudio, validarEncargo } from './validar.ts'
+import { esCarpetaDrive, extensionAudio, programaEncargo, validarEncargo } from './validar.ts'
 
 const CARPETA = 'https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz_0123'
 
@@ -42,4 +42,12 @@ Deno.test('sin texto ni audio, o con datos raros, se rechaza', () => {
 Deno.test('extensión del audio según el tipo', () => {
   assertEquals(extensionAudio('audio/webm;codecs=opus'), 'webm')
   assertEquals(extensionAudio('audio/mp4'), 'm4a')
+})
+
+Deno.test('cada programa con su schema, PIN y bucket', () => {
+  assertEquals(programaEncargo(undefined)?.schema, 'rayando_cda')
+  assertEquals(programaEncargo('recda')?.pinEnv, 'PUBLISH_PIN')
+  const spa = programaEncargo('spa')
+  assertEquals([spa?.schema, spa?.pinEnv, spa?.bucketAudio], ['siempre_pasa_algo', 'SPA_PUBLISH_PIN', 'encargos-spa'])
+  assertEquals(programaEncargo('otro'), null)
 })

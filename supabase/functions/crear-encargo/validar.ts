@@ -62,3 +62,23 @@ export function extensionAudio(tipo: string): string {
   if (tipo.includes('wav')) return 'wav'
   return 'audio'
 }
+
+// Cada programa con su schema, su PIN y su bucket (no se mezclan).
+export interface ProgramaEncargo {
+  id: 'rayando' | 'spa'
+  nombre: string
+  schema: string
+  pinEnv: string
+  bucketAudio: string
+}
+
+export function programaEncargo(valor: string | undefined): ProgramaEncargo | null {
+  const v = (valor ?? '').trim().toLowerCase()
+  if (v === '' || v === 'rayando' || v === 'recda') {
+    return { id: 'rayando', nombre: 'Rayando el CDA', schema: 'rayando_cda', pinEnv: 'PUBLISH_PIN', bucketAudio: 'encargos' }
+  }
+  if (v === 'spa') {
+    return { id: 'spa', nombre: 'SPAreírse', schema: 'siempre_pasa_algo', pinEnv: 'SPA_PUBLISH_PIN', bucketAudio: 'encargos-spa' }
+  }
+  return null
+}
