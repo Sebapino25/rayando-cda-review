@@ -65,11 +65,28 @@ def test_aborta_si_la_ia_no_tiene_confianza() -> None:
     assert "frase no encontrada" in decision.motivo_abort
 
 
+def test_no_recorta_si_hay_subtitulos_editados() -> None:
+    """Pedido de recorte + subtítulos corregidos en la app: re-cortar
+    pisaría la transcripción editada, así que aborta sin tocar nada."""
+    fila = dict(FILA, transcripcion="hola qué tal, corregido")
+    carpeta_falsa = Path("clips/2026-07-27/clip-a")
+    decision = rv.DecisionReproceso(carpeta=carpeta_falsa, nuevo_inicio=10.0, nuevo_fin=20.0, motivo_abort=None)
+    with patch("reprocesar_video.decidir", return_value=decision), \
+         patch("reprocesar_video.registrar_fallo") as registrar, \
+         patch("reprocesar_video.respaldar_version_anterior") as respaldar:
+        assert rv.procesar_fila(fila, apply=True) is False
+    respaldar.assert_not_called()
+    registrar.assert_called_once()
+    assert rv.subtitulos_editados(dict(FILA, transcripcion="hola que tal")) is False
+    assert rv.subtitulos_editados(FILA) is False  # fila sin la columna: no se bloquea
+
+
 def main() -> None:
     test_decide_confiado_cuando_hay_una_carpeta_y_confianza()
     test_aborta_si_no_hay_carpeta()
     test_aborta_si_hay_mas_de_una_carpeta()
     test_aborta_si_la_ia_no_tiene_confianza()
+    test_no_recorta_si_hay_subtitulos_editados()
     print("OK: reprocesar_video.decidir() cubre confiado / sin-carpeta / ambiguo / sin-confianza.")
 
 
