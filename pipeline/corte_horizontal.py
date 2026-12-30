@@ -61,8 +61,9 @@ SCHEMA = {
             },
         },
         "observaciones": {"type": "array", "items": {"type": "string"}},
+        "material_trae_logo": {"type": "boolean"},
     },
-    "required": ["titulo", "resumen", "tramos"],
+    "required": ["titulo", "resumen", "tramos", "material_trae_logo"],
 }
 
 
@@ -168,6 +169,8 @@ Mira TODAS las hojas de cuadros con la herramienta Read antes de elegir (son im�
 - `titulo`: título corto del video (para YouTube no listado).
 - `resumen`: una línea para el equipo: qué armaste.
 - `observaciones`: lo que el equipo debería revisar antes de publicar (dudas, partes flojas, permisos).
+- `material_trae_logo`: true si el material ya trae quemado el logo de {nombre_programa} en casi todos los
+  cuadros (entonces no se agrega otro encima); false si no lo trae.
 Español de Chile, tuteo, sin voseo. No inventes nada que no esté en el material."""
 
 
@@ -270,6 +273,19 @@ def _dimensiones(video: Path) -> tuple[int, int]:
     return (h, w) if rot in (90, 270) else (w, h)
 
 
+def _loudnorm_dos_pasadas(video: Path) -> str:
+    """Mide primero y corrige después: una sola pasada deja el sonido 1 a 2 LU abajo del objetivo."""
+    base = f"loudnorm=I={LUFS}:TP=-1.5:LRA=11"
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(video), "-af", base + ":print_format=json",
+                        "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    try:
+        m = json.loads(r.stderr[r.stderr.rindex("{"):r.stderr.rindex("}") + 1])
+        return (f"{base}:measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}"
+                f":measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true")
+    except (ValueError, KeyError):
+        return base
+
+
 def unir_y_terminar(partes: list[Path], logo: Path | None, posicion: str, destino: Path) -> None:
     lista = destino.with_suffix(".txt")
     lista.write_text("".join(f"file '{p.as_posix()}'\n" for p in partes), encoding="utf-8")
@@ -277,7 +293,7 @@ def unir_y_terminar(partes: list[Path], logo: Path | None, posicion: str, destin
     ffmpeg_utils.run_ffmpeg(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lista),
                              "-c", "copy", str(unido)])
     entradas = ["-i", str(unido)]
-    audio = f"[0:a]loudnorm=I={LUFS}:TP=-1.5:LRA=11[au]"
+    audio = f"[0:a]{_loudnorm_dos_pasadas(unido)}[au]"
     if logo and logo.exists():
         x = f"W-w-{LOGO_MARGEN}" if "right" in posicion else str(LOGO_MARGEN)
         y = f"H-h-{LOGO_MARGEN}" if "bottom" in posicion else str(LOGO_MARGEN)
@@ -337,7 +353,8 @@ def armar(pedido: dict) -> dict:
             partes.append(parte)
         final = salida / f"encargo-{str(pedido['id'])[:8]}_v{pedido['version']}_horizontal.mp4"
         _log("uniendo, logo y sonido")
-        unir_y_terminar(partes, Path(config.LOGO_PATH), getattr(config, "LOGO_POSICION", "top-right"), final)
+        logo = None if eleccion.get("material_trae_logo") else Path(config.LOGO_PATH)
+        unir_y_terminar(partes, logo, getattr(config, "LOGO_POSICION", "top-right"), final)
         for p in partes:
             p.unlink(missing_ok=True)
         duracion = ffmpeg_utils.ffprobe_duration(final)
@@ -345,6 +362,7 @@ def armar(pedido: dict) -> dict:
             "ok": True, "video": str(final), "duracion_seg": round(duracion, 1),
             "resumen": eleccion.get("resumen") or "Corte horizontal armado.",
             "informe": {"modo": "horizontal", "titulo": eleccion.get("titulo"), "tramos": tramos,
+                        "logo_agregado": logo is not None,
                         "observaciones": list(eleccion.get("observaciones") or []) + avisos +
                         ["Versión horizontal: corte limpio con el audio original y el logo, sin música ni textos."]},
         }
