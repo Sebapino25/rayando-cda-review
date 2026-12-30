@@ -368,7 +368,9 @@ def procesar(encargo: dict, sb) -> None:
     material_dir = carpeta / "material"
     salida_dir = carpeta / f"v{version}"
     if salida_dir.exists():
-        shutil.rmtree(salida_dir)
+        # Se aparta en vez de borrarla: en Windows, borrar y volver a crear la misma carpeta al tiro
+        # puede dar «Acceso denegado» (le pasó al reintento del 29/12).
+        salida_dir.rename(carpeta / f"v{version}-anterior-{_ahora().strftime('%Y%m%d%H%M%S')}")
     salida_dir.mkdir(parents=True)
 
     _log(f"Encargo {eid[:8]} v{version} de {encargo['pedido_por']}: bajando Drive")
