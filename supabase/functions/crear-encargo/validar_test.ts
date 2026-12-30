@@ -52,9 +52,10 @@ Deno.test('cada programa con su schema, PIN y bucket', () => {
   assertEquals(programaEncargo('otro'), null)
 })
 
-Deno.test('hasta 3 minutos y solo vertical', () => {
+Deno.test('hasta 10 minutos, vertical u horizontal', () => {
   const base = { pedido_por: 'Cristián', drive_url: 'https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz_0123', instruccion: 'x' }
   assertEquals(validarEncargo({ ...base, duracion_objetivo_seg: '180' }, null).ok, true)
-  assertEquals(validarEncargo({ ...base, duracion_objetivo_seg: '600' }, null).ok, false)
-  assertEquals(validarEncargo({ ...base, formato: 'horizontal' }, null).ok, false)
+  assertEquals(validarEncargo({ ...base, duracion_objetivo_seg: '600' }, null).ok, true)
+  assertEquals(validarEncargo({ ...base, duracion_objetivo_seg: '900' }, null).ok, false)
+  assertEquals(validarEncargo({ ...base, formato: 'horizontal' }, null).ok, true)
 })

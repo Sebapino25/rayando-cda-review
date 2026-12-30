@@ -69,7 +69,7 @@ CONTRATO_AGENCIA = {
         "instruccion": "texto (escrito o transcrito del audio)",
         "cambios_pedidos": "texto o null: lo que pidió el revisor sobre la versión anterior",
         "formato": "vertical | horizontal",
-        "duracion_objetivo_seg": "30 | 60 | 90 | 120 | 180",
+        "duracion_objetivo_seg": "30 a 180 (vertical; lo horizontal o más largo va por corte_horizontal.py)",
         "material_dir": "carpeta con los videos tal como vinieron de Drive",
         "salida_dir": "carpeta donde la Agencia deja video y resultado.json",
     },
@@ -316,12 +316,22 @@ def titulo_youtube(instruccion: str, version: int) -> str:
     return f"Encargo: {base}" + (f" (v{version})" if version > 1 else "")
 
 
+def kbps_para_app(duracion_seg: float) -> int:
+    """Bitrate de video para que la copia de la app quede bajo ~85 MB (el bucket acepta 100)."""
+    return max(500, min(2500, int(85 * 8192 / max(duracion_seg, 1)) - 128))
+
+
 def copia_liviana(video: Path) -> Path:
     if video.stat().st_size <= STORAGE_MAX_BYTES:
         return video
+    import ffmpeg_utils
     liviano = video.with_name(video.stem + "_app.mp4")
+    kbps = kbps_para_app(ffmpeg_utils.ffprobe_duration(video))
+    # El lado largo a 1280 (horizontal) o el corto a 720 (vertical): -2 mantiene la proporción.
+    escala = "scale='if(gt(iw,ih),1280,720)':-2"
     subprocess.run(
-        ["ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-vf", "scale=720:-2", "-c:v", "libx264", "-crf", "27",
+        ["ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-vf", escala, "-c:v", "libx264",
+         "-b:v", f"{kbps}k", "-maxrate", f"{kbps}k", "-bufsize", f"{2 * kbps}k",
          "-preset", "veryfast", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(liviano)],
         check=True,
     )
@@ -362,6 +372,15 @@ def subir_resultado(encargo: dict, resultado: dict) -> dict:
 
 # ---------- Orquestación ----------
 
+# El motor de reels de la Agencia arma vertical (1080x1920) hasta 3 minutos. Lo horizontal o más largo
+# (hasta 10 min) lo arma corte_horizontal.py, aquí mismo.
+MAX_SEG_AGENCIA = 180
+
+
+def va_por_corte_horizontal(encargo: dict) -> bool:
+    return encargo.get("formato") == "horizontal" or int(encargo.get("duracion_objetivo_seg") or 0) > MAX_SEG_AGENCIA
+
+
 def procesar(encargo: dict, sb) -> None:
     eid, version = encargo["id"], encargo["version"]
     carpeta = ENCARGOS_DIR / eid[:8]
@@ -388,8 +407,13 @@ def procesar(encargo: dict, sb) -> None:
     pedido = armar_pedido(encargo, instruccion, material_dir, salida_dir)
     pedido_path = salida_dir / "pedido.json"
     pedido_path.write_text(json.dumps(pedido, ensure_ascii=False, indent=1), encoding="utf-8")
-    _log(f"  llamando a la Agencia ({len(videos)} videos); log en {salida_dir / 'agencia.log'}")
-    llamar_agencia(pedido_path, salida_dir / "agencia.log")
+    if va_por_corte_horizontal(encargo):
+        _log(f"  corte horizontal en La Herramienta ({len(videos)} videos)")
+        import corte_horizontal
+        corte_horizontal.armar(pedido)
+    else:
+        _log(f"  llamando a la Agencia ({len(videos)} videos); log en {salida_dir / 'agencia.log'}")
+        llamar_agencia(pedido_path, salida_dir / "agencia.log")
 
     resultado = leer_resultado(salida_dir)
     if not resultado.get("ok"):

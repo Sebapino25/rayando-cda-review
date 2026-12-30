@@ -182,6 +182,21 @@ def test_drive_y_videos():
     print("OK (f) Drive y videos")
 
 
+def test_horizontal():
+    import corte_horizontal as ch
+    assert encargos.va_por_corte_horizontal({"formato": "horizontal", "duracion_objetivo_seg": 60})
+    assert encargos.va_por_corte_horizontal({"formato": "vertical", "duracion_objetivo_seg": 600})
+    assert not encargos.va_por_corte_horizontal({"formato": "vertical", "duracion_objetivo_seg": 180})
+    assert encargos.kbps_para_app(600) * 600 / 8192 < 85 and encargos.kbps_para_app(30) == 2500
+    tramos, avisos = ch.limpiar_tramos(
+        [{"archivo": "a.mp4", "desde": -2, "hasta": 50}, {"archivo": "x.mp4", "desde": 0, "hasta": 9},
+         {"archivo": "a.mp4", "desde": 60, "hasta": 61}, {"archivo": "a.mp4", "desde": 70, "hasta": 100}],
+        {"a.mp4": 90.0}, 60)
+    assert [(t["desde"], t["hasta"]) for t in tramos] == [(0.0, 50.0), (70.0, 80.0)], tramos
+    assert any("x.mp4" in a for a in avisos) and any("acortó" in a for a in avisos)
+    assert ch.paso_cuadros(30) == 2.0 and ch.paso_cuadros(690) == 5.8
+
+
 if __name__ == "__main__":
     test_elegir()
     test_reclamar()
@@ -189,4 +204,5 @@ if __name__ == "__main__":
     test_resultado()
     test_flujo()
     test_drive_y_videos()
+    test_horizontal()
     print("\nTodo OK")

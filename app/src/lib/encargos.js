@@ -1,7 +1,9 @@
 // «Edición por encargo»: textos y reglas que la pestaña comparte.
 
-// Hasta 3 minutos (lo que admite la tabla). Más largo u horizontal necesita otro modo en el motor de la Agencia.
-export const DURACIONES = [30, 60, 90, 120, 180]
+// Hasta 10 minutos. Vertical hasta 3 min va por el motor de reels de la Agencia; lo horizontal o más
+// largo, por el corte horizontal de La Herramienta (pipeline/corte_horizontal.py).
+export const DURACIONES = [30, 60, 90, 120, 180, 300, 600]
+export const MAX_SEG_VERTICAL = 180
 
 export function etiquetaDuracion(seg) {
   if (seg < 60) return `${seg} s`
