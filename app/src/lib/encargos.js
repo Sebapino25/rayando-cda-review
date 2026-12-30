@@ -1,6 +1,14 @@
 // «Edición por encargo»: textos y reglas que la pestaña comparte.
 
-export const DURACIONES = [30, 60, 90]
+// Hasta 3 minutos (lo que admite la tabla). Más largo u horizontal necesita otro modo en el motor de la Agencia.
+export const DURACIONES = [30, 60, 90, 120, 180]
+
+export function etiquetaDuracion(seg) {
+  if (seg < 60) return `${seg} s`
+  const m = Math.floor(seg / 60)
+  const s = seg % 60
+  return s ? `${m} min ${s} s` : `${m} min`
+}
 export const AUDIO_MAX_SEG = 120
 export const REFRESCO_ENCARGOS_MS = 30_000
 

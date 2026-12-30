@@ -3,7 +3,7 @@ import { ArrowsClockwise, DownloadSimple, Microphone, Plus, SpinnerGap, Stop, Tr
 import { supabase } from '../lib/supabaseClient'
 import { PROGRAMA } from '../lib/programa'
 import { downloadUrl } from '../lib/downloadUrl'
-import { AUDIO_MAX_SEG, DURACIONES, EN_CURSO, ESTADOS, REFRESCO_ENCARGOS_MS, esCarpetaDrive, fechaCorta } from '../lib/encargos'
+import { AUDIO_MAX_SEG, DURACIONES, EN_CURSO, ESTADOS, REFRESCO_ENCARGOS_MS, esCarpetaDrive, etiquetaDuracion, fechaCorta } from '../lib/encargos'
 
 const TONOS = {
   neutro: 'bg-muted text-muted-foreground',
@@ -101,7 +101,7 @@ function NuevoEncargo({ reviewer, onCreado, onCerrar }) {
   const [driveUrl, setDriveUrl] = useState('')
   const [instruccion, setInstruccion] = useState('')
   const [audio, setAudio] = useState(null)
-  const [formato, setFormato] = useState('vertical')
+  const formato = 'vertical'
   const [duracion, setDuracion] = useState(60)
   const [pin, setPin] = useState('')
   const [enviando, setEnviando] = useState(false)
@@ -183,20 +183,14 @@ function NuevoEncargo({ reviewer, onCreado, onCerrar }) {
         <GrabadorAudio audio={audio} onCambio={setAudio} />
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <label className="flex flex-col gap-1.5">
-          <span className="text-sm font-semibold text-foreground">Formato</span>
-          <select value={formato} onChange={(e) => setFormato(e.target.value)} className={`${campo} h-12`}>
-            <option value="vertical">Vertical</option>
-            <option value="horizontal">Horizontal</option>
-          </select>
-        </label>
+      {/* Por ahora solo vertical: el motor de la Agencia todavía no arma horizontales. */}
+      <div className="grid grid-cols-1 gap-3">
         <label className="flex flex-col gap-1.5">
           <span className="text-sm font-semibold text-foreground">Duración</span>
           <select value={duracion} onChange={(e) => setDuracion(Number(e.target.value))} className={`${campo} h-12`}>
             {DURACIONES.map((d) => (
               <option key={d} value={d}>
-                {d} s
+                {etiquetaDuracion(d)}
               </option>
             ))}
           </select>

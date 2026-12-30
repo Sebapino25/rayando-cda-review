@@ -1,7 +1,7 @@
 // Validación del formulario «Nuevo encargo» (sin red ni base: se prueba aparte).
 
-export const DURACIONES = [30, 60, 90]
-export const FORMATOS = ['vertical', 'horizontal']
+export const DURACIONES = [30, 60, 90, 120, 180] // hasta 3 min: el check de la tabla admite 15 a 180 s
+export const FORMATOS = ['vertical'] // horizontal: cuando el motor de la Agencia lo arme
 export const AUDIO_MAX_BYTES = 10 * 1024 * 1024 // ~2 minutos de audio del celular, con margen
 
 export interface EncargoEntrada {

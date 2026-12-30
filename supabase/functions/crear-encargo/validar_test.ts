@@ -51,3 +51,10 @@ Deno.test('cada programa con su schema, PIN y bucket', () => {
   assertEquals([spa?.schema, spa?.pinEnv, spa?.bucketAudio], ['siempre_pasa_algo', 'SPA_PUBLISH_PIN', 'encargos-spa'])
   assertEquals(programaEncargo('otro'), null)
 })
+
+Deno.test('hasta 3 minutos y solo vertical', () => {
+  const base = { pedido_por: 'Cristián', drive_url: 'https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz_0123', instruccion: 'x' }
+  assertEquals(validarEncargo({ ...base, duracion_objetivo_seg: '180' }, null).ok, true)
+  assertEquals(validarEncargo({ ...base, duracion_objetivo_seg: '600' }, null).ok, false)
+  assertEquals(validarEncargo({ ...base, formato: 'horizontal' }, null).ok, false)
+})

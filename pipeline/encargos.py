@@ -52,7 +52,7 @@ POR_PROGRAMA = {
 _PROG = POR_PROGRAMA.get(config.PROGRAMA, POR_PROGRAMA["rayando"])
 BUCKET_AUDIO = _PROG["bucket_audio"]
 CLIENTE_AGENCIA = _PROG["cliente"]
-STORAGE_MAX_BYTES = 45 * 1024 * 1024      # sobre esto se sube una copia liviana para la app
+STORAGE_MAX_BYTES = 45 * 1024 * 1024      # sobre esto se sube una copia liviana (720 px) para la app; el original va a YouTube
 EXTENSIONES_VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".3gp", ".webm", ".mts"}
 MAX_ARCHIVOS = 60
 ESTADOS_A_TOMAR = ("nuevo", "cambios")
@@ -69,7 +69,7 @@ CONTRATO_AGENCIA = {
         "instruccion": "texto (escrito o transcrito del audio)",
         "cambios_pedidos": "texto o null: lo que pidió el revisor sobre la versión anterior",
         "formato": "vertical | horizontal",
-        "duracion_objetivo_seg": "30 | 60 | 90",
+        "duracion_objetivo_seg": "30 | 60 | 90 | 120 | 180",
         "material_dir": "carpeta con los videos tal como vinieron de Drive",
         "salida_dir": "carpeta donde la Agencia deja video y resultado.json",
     },
@@ -321,7 +321,7 @@ def copia_liviana(video: Path) -> Path:
         return video
     liviano = video.with_name(video.stem + "_app.mp4")
     subprocess.run(
-        ["ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-c:v", "libx264", "-crf", "27",
+        ["ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-vf", "scale=720:-2", "-c:v", "libx264", "-crf", "27",
          "-preset", "veryfast", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(liviano)],
         check=True,
     )
