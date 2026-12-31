@@ -195,6 +195,21 @@ def test_horizontal():
     assert [(t["desde"], t["hasta"]) for t in tramos] == [(0.0, 50.0), (70.0, 80.0)], tramos
     assert any("x.mp4" in a for a in avisos) and any("acortó" in a for a in avisos)
     assert ch.paso_cuadros(30) == 2.0 and ch.paso_cuadros(690) == 5.8
+    # apoyos encima (J/L-cuts), ambiente, giros y «sin logo» (31/12)
+    tramos, _ = ch.limpiar_tramos(
+        [{"archivo": "a.mp4", "desde": 0, "hasta": 10, "audio": "ambiente", "cubrir": [
+            {"archivo": "b.mp4", "desde": 0, "hasta": 4, "en": 2},
+            {"archivo": "b.mp4", "desde": 10, "hasta": 30, "en": 3},   # se corre a 6 y se corta al final
+            {"archivo": "z.mp4", "desde": 0, "hasta": 3, "en": 0},
+            {"archivo": "b.mp4", "desde": 0, "hasta": 0.5, "en": 9}]}],
+        {"a.mp4": 90.0, "b.mp4": 40.0}, 600)
+    assert tramos[0]["audio"] == "ambiente"
+    assert [(c["desde"], c["hasta"], c["en"]) for c in tramos[0]["cubrir"]] == [(0.0, 4.0, 2.0), (10.0, 14.0, 6.0)]
+    assert ch.limpiar_giros([{"archivo": "b.mp4", "grados": 270}, {"archivo": "z.mp4", "grados": 90}],
+                            {"b.mp4": 1.0}) == {"b.mp4": 270}
+    f = ch.filtro_tramo(10, 270, tramos[0]["cubrir"], {"b.mp4": 90}, True, "ambiente")
+    assert "transpose=2" in f and "transpose=1" in f and "volume=0.35" in f and "between(t,6.000,10.000)" in f
+    assert ch.pide_sin_logo("- Sin logos ni marcas de agua añadidas.") and not ch.pide_sin_logo("con el logo")
 
 
 if __name__ == "__main__":

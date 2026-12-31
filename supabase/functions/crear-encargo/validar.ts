@@ -34,7 +34,7 @@ export function validarEncargo(
   if (!instruccion && !audio) {
     return { ok: false, error: 'Escribe qué video quieres o graba la instrucción.' }
   }
-  if (instruccion.length > 2000) return { ok: false, error: 'La instrucción es muy larga (máximo 2000 letras).' }
+  if (instruccion.length > 12000) return { ok: false, error: 'La instrucción es muy larga (máximo 12.000 letras).' }
   if (audio) {
     if (audio.size > AUDIO_MAX_BYTES) return { ok: false, error: 'El audio es muy largo (máximo 2 minutos).' }
     if (!audio.type.startsWith('audio/')) return { ok: false, error: 'El archivo de la instrucción no es un audio.' }

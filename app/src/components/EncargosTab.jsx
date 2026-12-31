@@ -173,7 +173,7 @@ function NuevoEncargo({ reviewer, onCreado, onCerrar }) {
           value={instruccion}
           onChange={(e) => setInstruccion(e.target.value)}
           rows={4}
-          maxLength={2000}
+          maxLength={12000}
           placeholder="Ej.: previa de la U en el estadio, que se sienta el ambiente y termine con el gol cantado"
           className={`${campo} py-3 resize-y`}
         />

@@ -9,7 +9,10 @@ Los encargos horizontales o de más de 3 minutos (hasta 10) pasan por aquí, en 
 3. ffmpeg corta cada tramo a 1920x1080 / 30 fps (lo vertical va sobre su propio fondo difuminado),
    los une, pone el logo del programa en su esquina y deja el sonido en -14 LUFS.
 
-Primera versión: corte limpio con el audio original y el logo, sin música ni textos animados.
+Corte limpio con el audio original, sin música ni textos animados. Desde el 31/12/2026 cada tramo
+puede llevar imágenes de apoyo encima mientras su audio sigue (así salen los J-cuts y L-cuts),
+su sonido puede ir como ambiente bajo, los videos grabados de lado se giran y el logo no se pone
+si el material ya lo trae o si la instrucción pide «sin logo».
 Deja `resultado.json` con el mismo contrato que la Agencia (ver encargos.CONTRATO_AGENCIA).
 
 Prueba sin el resto del flujo:
@@ -56,15 +59,40 @@ SCHEMA = {
                     "desde": {"type": "number"},
                     "hasta": {"type": "number"},
                     "motivo": {"type": "string"},
+                    "audio": {"type": "string", "enum": ["original", "ambiente"]},
+                    "cubrir": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "archivo": {"type": "string"},
+                                "desde": {"type": "number"},
+                                "hasta": {"type": "number"},
+                                "en": {"type": "number"},
+                            },
+                            "required": ["archivo", "desde", "hasta", "en"],
+                        },
+                    },
                 },
                 "required": ["archivo", "desde", "hasta"],
             },
         },
+        "girar": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"archivo": {"type": "string"}, "grados": {"type": "integer", "enum": [90, 180, 270]}},
+                "required": ["archivo", "grados"],
+            },
+        },
         "observaciones": {"type": "array", "items": {"type": "string"}},
         "material_trae_logo": {"type": "boolean"},
+        "instruccion_pide_sin_logo": {"type": "boolean"},
     },
-    "required": ["titulo", "resumen", "tramos", "material_trae_logo"],
+    "required": ["titulo", "resumen", "tramos", "material_trae_logo", "instruccion_pide_sin_logo"],
 }
+VOLUMEN_AMBIENTE = 0.35          # «ambiente»: el sonido del tramo queda de fondo (viento, motor, conversación)
+CUBRIR_MIN_SEG = 1.0
 
 
 def _log(texto: str) -> None:
@@ -156,22 +184,42 @@ def prompt_seleccion(pedido: dict, materiales: list[dict], nombre_programa: str)
                if pedido.get("cambios_pedidos") else "")
     return f"""Eres el editor de {nombre_programa}. Arma un video HORIZONTAL (1920x1080) a partir del material.
 
-Instrucción del equipo: «{pedido['instruccion']}»{cambios}
-Duración objetivo: {pedido['duracion_objetivo_seg']} s (puedes quedar hasta un 10 % abajo; nunca arriba).
+Instrucción del equipo (síguela entera; manda sobre todo lo demás):
+«{pedido['instruccion']}»{cambios}
+
+Duración: MÁXIMO {pedido['duracion_objetivo_seg']} s. Es un techo, no una meta: si la instrucción pide menos o la
+historia funciona mejor más corta, hazla más corta. Nunca la estires con relleno.
 
 Material:
 {chr(10).join(bloques)}
 
-Mira TODAS las hojas de cuadros con la herramienta Read antes de elegir (son imágenes). Después responde con:
-- `tramos`: en el orden en que van en el video. `archivo` exacto, `desde` y `hasta` en segundos del archivo.
-  Cada tramo de al menos {TRAMO_MIN_SEG:g} s. Si alguien habla, corta en pausas: nunca a mitad de palabra
-  (usa los tiempos de la transcripción, con 0,3 s de aire). Evita imagen movida, negra o tapada.
+Mira TODAS las hojas de cuadros con la herramienta Read antes de elegir (son imágenes). Lee las transcripciones
+completas (Whisper automático: puede equivocarse en nombres). Después responde con:
+
+- `tramos`: la línea de tiempo, en orden. Cada tramo pone en el video `archivo` de `desde` a `hasta` (segundos
+  del archivo), con su imagen y su sonido. Al menos {TRAMO_MIN_SEG:g} s. Si alguien habla, corta en pausas: nunca
+  a mitad de palabra (usa los tiempos de la transcripción, con 0,3 s de aire). Evita imagen movida, negra o tapada.
+  - `audio`: "original" (voces y sonido tal cual) o "ambiente" (el sonido baja y queda de fondo: para planos de
+    apoyo con viento, motor o conversaciones que no aportan). Por defecto "original".
+  - `cubrir`: imágenes de apoyo (inserts, b-roll) que tapan la imagen del tramo mientras SU AUDIO SIGUE. Cada una:
+    `archivo`, `desde`, `hasta` (segundos de ese archivo; de él solo se usa la imagen) y `en` (segundo dentro del
+    tramo donde aparece; cuenta desde 0 = inicio del tramo). Así se hacen:
+      · entrevista larga cubierta con camisetas, fotos o paisajes mientras la persona sigue hablando;
+      · L-cut: la voz del tramo sigue sobre la imagen que viene: cubre el final del tramo con ese plano;
+      · J-cut: la voz que viene se escucha antes que su cara: empieza el tramo de la entrevista con un apoyo
+        encima (en = 0) y deja ver a la persona después.
+    Haz que lo que se ve corresponda con lo que se dice. Un apoyo dura al menos {CUBRIR_MIN_SEG:g} s y no pasa del
+    final del tramo.
+- `girar`: archivos que en las hojas se ven acostados o de cabeza: `grados` que hay que girarlos en sentido
+  horario para dejarlos derechos (90, 180 o 270). Se gira antes de armar el video. Lista vacía si ninguno.
 - `titulo`: título corto del video (para YouTube no listado).
-- `resumen`: una línea para el equipo: qué armaste.
-- `observaciones`: lo que el equipo debería revisar antes de publicar (dudas, partes flojas, permisos).
-- `material_trae_logo`: true si el material ya trae quemado el logo de {nombre_programa} en casi todos los
-  cuadros (entonces no se agrega otro encima); false si no lo trae.
-Español de Chile, tuteo, sin voseo. No inventes nada que no esté en el material."""
+- `resumen`: una línea para el equipo: qué armaste y cuánto dura.
+- `observaciones`: lo que el equipo debería revisar antes de publicar (dudas, partes flojas, permisos). No
+  propongas como pendiente algo que ya hiciste con `cubrir`, `audio` o `girar`.
+- `material_trae_logo`: true si el material ya trae quemado el logo de {nombre_programa} en casi todos los cuadros.
+- `instruccion_pide_sin_logo`: true si la instrucción pide no agregar logos ni marcas de agua.
+Español de Chile, tuteo, sin voseo. No inventes nada que no esté en el material. No hay música, textos ni
+locución: el video se sostiene solo con imagen y sonido original."""
 
 
 def pedir_tramos(pedido: dict, materiales: list[dict], carpeta: Path, nombre_programa: str) -> dict:
@@ -224,35 +272,96 @@ def limpiar_tramos(tramos: list[dict], duraciones: dict[str, float], objetivo: f
                 avisos.append("Se cortaron los últimos tramos para no pasar la duración pedida.")
                 break
             avisos.append("El último tramo se acortó para no pasar la duración pedida.")
-        limpios.append({"archivo": nombre, "desde": round(desde, 2), "hasta": round(hasta, 2),
-                        "motivo": t.get("motivo", "")})
+        tramo = {"archivo": nombre, "desde": round(desde, 2), "hasta": round(hasta, 2),
+                 "motivo": t.get("motivo", ""), "audio": "ambiente" if t.get("audio") == "ambiente" else "original"}
+        cubrir = limpiar_cubrir(t.get("cubrir") or [], duraciones, hasta - desde, avisos)
+        if cubrir:
+            tramo["cubrir"] = cubrir
+        limpios.append(tramo)
         total += hasta - desde
         if total >= objetivo - 0.01:
             break
     return limpios, avisos
 
 
+def limpiar_cubrir(cubrir: list[dict], duraciones: dict[str, float], largo: float,
+                   avisos: list[str]) -> list[dict]:
+    """Apoyos dentro del tramo, sin pisarse, dentro de su archivo y de al menos CUBRIR_MIN_SEG."""
+    limpios, libre_desde = [], 0.0
+    for c in sorted(cubrir, key=lambda c: float(c.get("en", 0))):
+        nombre = Path(str(c.get("archivo", ""))).name
+        if nombre not in duraciones:
+            avisos.append(f"Apoyo descartado: no existe «{nombre}».")
+            continue
+        en = max(float(c.get("en", 0)), libre_desde)
+        desde = max(0.0, float(c["desde"]))
+        hasta = min(duraciones[nombre], float(c["hasta"]), desde + (largo - en))
+        if hasta - desde < CUBRIR_MIN_SEG or en >= largo:
+            continue
+        limpios.append({"archivo": nombre, "desde": round(desde, 2), "hasta": round(hasta, 2), "en": round(en, 2)})
+        libre_desde = en + (hasta - desde)
+    return limpios
+
+
+def limpiar_giros(girar: list[dict], duraciones: dict[str, float]) -> dict[str, int]:
+    return {Path(str(g.get("archivo", ""))).name: int(g["grados"]) for g in girar
+            if Path(str(g.get("archivo", ""))).name in duraciones and int(g.get("grados", 0)) in (90, 180, 270)}
+
+
+def pide_sin_logo(instruccion: str) -> bool:
+    t = (instruccion or "").lower()
+    return any(x in t for x in ("sin logo", "sin logos", "sin marca de agua", "sin marcas de agua"))
+
+
 # ---------- Render ----------
 
-def filtro_lienzo() -> str:
+GIRO = {90: "transpose=1,", 180: "hflip,vflip,", 270: "transpose=2,"}
+
+
+def filtro_lienzo(entrada: str = "0:v", salida: str = "v", grados: int = 0, extra: str = "") -> str:
     """Cualquier proporción a 1920x1080: la imagen entera al centro sobre su propio fondo difuminado."""
-    return (f"[0:v]split=2[a][b];"
-            f"[a]scale={ANCHO}:{ALTO}:force_original_aspect_ratio=increase,crop={ANCHO}:{ALTO},boxblur=30:2,"
-            f"eq=brightness=-0.08[fondo];"
-            f"[b]scale={ANCHO}:{ALTO}:force_original_aspect_ratio=decrease[img];"
-            f"[fondo][img]overlay=(W-w)/2:(H-h)/2,fps={FPS},setsar=1,format=yuv420p[v]")
+    g, k = GIRO.get(grados, ""), salida
+    return (f"[{entrada}]{g}split=2[{k}a][{k}b];"
+            f"[{k}a]scale={ANCHO}:{ALTO}:force_original_aspect_ratio=increase,crop={ANCHO}:{ALTO},boxblur=30:2,"
+            f"eq=brightness=-0.08[{k}f];"
+            f"[{k}b]scale={ANCHO}:{ALTO}:force_original_aspect_ratio=decrease[{k}i];"
+            f"[{k}f][{k}i]overlay=(W-w)/2:(H-h)/2,fps={FPS},setsar=1,format=yuv420p{extra}[{k}]")
 
 
-def cortar_tramo(fuente: Path, desde: float, hasta: float, destino: Path) -> None:
+def filtro_tramo(largo: float, grados: int = 0, cubrir: list[dict] | None = None,
+                 giros: dict[str, int] | None = None, con_audio: bool = True, audio: str = "original") -> str:
+    """Imagen del tramo (entrada 0) con sus apoyos encima (entradas 2, 3, ...) y su propio audio."""
+    giros = giros or {}
+    partes = [filtro_lienzo("0:v", "v0", grados)]
+    actual = "v0"
+    for i, c in enumerate(cubrir or [], start=1):
+        d = c["hasta"] - c["desde"]
+        partes.append(filtro_lienzo(f"{i + 1}:v", f"c{i}", giros.get(c["archivo"], 0),
+                                    f",setpts=PTS-STARTPTS+{c['en']:.3f}/TB"))
+        partes.append(f"[{actual}][c{i}]overlay=eof_action=pass:enable='between(t,{c['en']:.3f},"
+                      f"{c['en'] + d:.3f})'[o{i}]")
+        actual = f"o{i}"
+    partes.append(f"[{actual}]null[v]")
+    if con_audio:
+        vol = f"volume={VOLUMEN_AMBIENTE}," if audio == "ambiente" else ""
+        partes.append(f"[0:a]aresample=48000,aformat=channel_layouts=stereo,{vol}"
+                      f"afade=t=in:d={FUNDIDO_SEG},afade=t=out:st={max(0.0, largo - FUNDIDO_SEG):.3f}:d={FUNDIDO_SEG}[au]")
+    return ";".join(partes)
+
+
+def cortar_tramo(fuente: Path, desde: float, hasta: float, destino: Path, grados: int = 0,
+                 cubrir: list[dict] | None = None, giros: dict[str, int] | None = None,
+                 audio: str = "original") -> None:
     largo = hasta - desde
     entrada = ["ffmpeg", "-y", "-v", "error", "-ss", f"{desde:.3f}", "-t", f"{largo:.3f}", "-i", str(fuente),
                "-f", "lavfi", "-t", f"{largo:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
-    if _tiene_audio(fuente):
-        filtro = (filtro_lienzo() + f";[0:a]aresample=48000,aformat=channel_layouts=stereo,"
-                  f"afade=t=in:d={FUNDIDO_SEG},afade=t=out:st={max(0.0, largo - FUNDIDO_SEG):.3f}:d={FUNDIDO_SEG}[au]")
-        mapa = ["-map", "[v]", "-map", "[au]"]
-    else:  # sin audio: silencio, para que la unión no se descuadre
-        filtro, mapa = filtro_lienzo(), ["-map", "[v]", "-map", "1:a"]
+    for c in cubrir or []:
+        entrada += ["-ss", f"{c['desde']:.3f}", "-t", f"{c['hasta'] - c['desde']:.3f}",
+                    "-i", str(fuente.parent / c["archivo"])]
+    con_audio = _tiene_audio(fuente)
+    filtro = filtro_tramo(largo, grados, cubrir, giros, con_audio, audio)
+    # sin audio: silencio, para que la unión no se descuadre
+    mapa = ["-map", "[v]", "-map", "[au]" if con_audio else "1:a", "-t", f"{largo:.3f}"]
     ffmpeg_utils.run_ffmpeg([*entrada, "-filter_complex", filtro, *mapa, "-c:v", "libx264", "-preset", "medium",
                              "-crf", "19", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", str(destino)])
 
@@ -343,17 +452,23 @@ def armar(pedido: dict) -> dict:
                                         float(pedido["duracion_objetivo_seg"]))
         if not tramos:
             raise RuntimeError("La IA no dejó ningún tramo utilizable.")
-        _log(f"cortando {len(tramos)} tramos")
+        duraciones = {m["archivo"]: m["duracion"] for m in materiales}
+        giros = limpiar_giros(eleccion.get("girar") or [], duraciones)
+        _log(f"cortando {len(tramos)} tramos ({sum(len(t.get('cubrir', [])) for t in tramos)} apoyos encima"
+             + (f", girando {', '.join(giros)}" if giros else "") + ")")
         partes_dir = trabajo / f"partes-v{pedido['version']}"
         partes_dir.mkdir(exist_ok=True)
         partes = []
         for i, t in enumerate(tramos, 1):
             parte = partes_dir / f"p{i:03d}.mp4"
-            cortar_tramo(material / t["archivo"], t["desde"], t["hasta"], parte)
+            cortar_tramo(material / t["archivo"], t["desde"], t["hasta"], parte, giros.get(t["archivo"], 0),
+                         t.get("cubrir"), giros, t.get("audio", "original"))
             partes.append(parte)
         final = salida / f"encargo-{str(pedido['id'])[:8]}_v{pedido['version']}_horizontal.mp4"
         _log("uniendo, logo y sonido")
-        logo = None if eleccion.get("material_trae_logo") else Path(config.LOGO_PATH)
+        sin_logo = (eleccion.get("material_trae_logo") or eleccion.get("instruccion_pide_sin_logo")
+                    or pide_sin_logo(pedido.get("instruccion", "")))
+        logo = None if sin_logo else Path(config.LOGO_PATH)
         unir_y_terminar(partes, logo, getattr(config, "LOGO_POSICION", "top-right"), final)
         for p in partes:
             p.unlink(missing_ok=True)
@@ -362,9 +477,10 @@ def armar(pedido: dict) -> dict:
             "ok": True, "video": str(final), "duracion_seg": round(duracion, 1),
             "resumen": eleccion.get("resumen") or "Corte horizontal armado.",
             "informe": {"modo": "horizontal", "titulo": eleccion.get("titulo"), "tramos": tramos,
-                        "logo_agregado": logo is not None,
+                        "logo_agregado": logo is not None, "girados": giros,
                         "observaciones": list(eleccion.get("observaciones") or []) + avisos +
-                        ["Versión horizontal: corte limpio con el audio original y el logo, sin música ni textos."]},
+                        ["Versión horizontal: corte limpio con el audio original" +
+                         (" y el logo" if logo else ", sin logo") + ", sin música ni textos."]},
         }
         _log(f"listo: {duracion:.1f} s")
     except Exception as e:  # noqa: BLE001  el encargo queda en error con el motivo
