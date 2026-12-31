@@ -274,9 +274,15 @@ function EncargoCard({ encargo, reviewer, onRevisado }) {
             {encargo.pedido_por} · {fechaCorta(encargo.creado_en)}
             {encargo.version > 1 && ` · versión ${encargo.version}`}
           </p>
-          <p className="text-sm text-foreground mt-1 whitespace-pre-line break-words">
-            {encargo.instruccion || encargo.instruccion_audio_texto || 'Instrucción en audio'}
-          </p>
+          <details className="group mt-1">
+            <summary className="cursor-pointer list-none select-none inline-flex items-center gap-1 text-sm font-semibold text-foreground [&::-webkit-details-marker]:hidden">
+              <span className="inline-block transition-transform group-open:rotate-90" aria-hidden="true">▸</span>
+              Prompt
+            </summary>
+            <p className="text-sm text-foreground mt-1 whitespace-pre-line break-words">
+              {encargo.instruccion || encargo.instruccion_audio_texto || 'Instrucción en audio'}
+            </p>
+          </details>
         </div>
         <span className={`shrink-0 rounded-full text-[11px] font-bold px-2.5 py-1 ${TONOS[estado.tono]}`}>{estado.texto}</span>
       </div>
