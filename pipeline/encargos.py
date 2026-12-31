@@ -70,8 +70,10 @@ CONTRATO_AGENCIA = {
         "cambios_pedidos": "texto o null: lo que pidió el revisor sobre la versión anterior",
         "formato": "vertical | horizontal",
         "duracion_objetivo_seg": "30 a 180 (vertical; lo horizontal o más largo va por corte_horizontal.py)",
-        "material_dir": "carpeta con los videos tal como vinieron de Drive",
+        "material_dir": "carpeta con los videos de Drive (los grabados de lado ya enderezados, ver enderezar.py)",
         "salida_dir": "carpeta donde la Agencia deja video y resultado.json",
+        "musica_evitar": "ids de pistas de los encargos recientes: la Agencia elige otra",
+        "transcripciones": "ruta de un .txt con lo que se dice en cada video, con segundos (o null)",
     },
     "resultado": {
         "ok": "true | false",
@@ -264,7 +266,45 @@ def transcribir_audio(sb, path_storage: str, carpeta: Path) -> str:
 
 # ---------- Agencia ----------
 
-def armar_pedido(encargo: dict, instruccion: str, material_dir: Path, salida_dir: Path) -> dict:
+MUSICAS_RECIENTES = 30  # encargos hacia atrás cuya música no se repite
+
+
+def musicas_recientes(sb, excluir_id: str | None = None) -> list[str]:
+    """Las pistas de los encargos recientes del programa (y la de la versión anterior del mismo), para no repetir."""
+    try:
+        filas = (sb.table("encargos").select("id,informe").not_.is_("informe", "null")
+                 .order("creado_en", desc=True).limit(MUSICAS_RECIENTES).execute().data or [])
+    except Exception as e:  # noqa: BLE001  sin historial se elige igual
+        _log(f"  no pude leer las músicas recientes: {e}")
+        return []
+    vistas = []
+    for f in filas:
+        m = (f.get("informe") or {}).get("musica")
+        if m and m not in vistas:
+            vistas.append(m)
+    return vistas
+
+
+def escribir_transcripciones(videos: list[Path], carpeta: Path, destino: Path) -> Path | None:
+    """Whisper de cada video (guardado en `transcripciones/`) en un solo .txt con segundos, para que la Agencia
+    elija las frases de las entrevistas. Nunca frena el encargo."""
+    try:
+        import corte_horizontal
+        cache = carpeta / "transcripciones"
+        cache.mkdir(exist_ok=True)
+        partes = []
+        for v in videos:
+            segs = corte_horizontal.transcribir(v, cache / f"{v.stem}.json")
+            partes.append(f"## {v.name}\n" + corte_horizontal._texto_transcripcion(segs))
+        destino.write_text("\n\n".join(partes) + "\n", encoding="utf-8")
+        return destino
+    except Exception as e:  # noqa: BLE001
+        _log(f"  no pude transcribir el material: {e}")
+        return None
+
+
+def armar_pedido(encargo: dict, instruccion: str, material_dir: Path, salida_dir: Path,
+                 musica_evitar: list[str] | None = None, transcripciones: Path | None = None) -> dict:
     return {
         "id": encargo["id"],
         "version": encargo["version"],
@@ -275,6 +315,8 @@ def armar_pedido(encargo: dict, instruccion: str, material_dir: Path, salida_dir
         "duracion_objetivo_seg": encargo["duracion_objetivo_seg"],
         "material_dir": str(material_dir),
         "salida_dir": str(salida_dir),
+        "musica_evitar": musica_evitar or [],
+        "transcripciones": str(transcripciones) if transcripciones else None,
     }
 
 
@@ -404,10 +446,21 @@ def procesar(encargo: dict, sb) -> None:
         instruccion = (instruccion + "\n" + encargo["instruccion_audio_texto"]).strip()
 
     _actualizar(sb, eid, {"estado": "editando", "detalle_estado": f"Editando {len(videos)} videos"})
-    pedido = armar_pedido(encargo, instruccion, material_dir, salida_dir)
+    horizontal = va_por_corte_horizontal(encargo)
+    musica_evitar, transcripciones = [], None
+    if not horizontal:  # el motor de la Agencia confía en la marca de giro: se le mandan los videos derechos
+        import enderezar
+        material_dir, giros = enderezar.material_derecho(videos, carpeta)
+        if giros:
+            _log(f"  enderezados: {giros}")
+        musica_evitar = musicas_recientes(sb)
+        _actualizar(sb, eid, {"detalle_estado": "Transcribiendo lo que se dice en los videos"})
+        transcripciones = escribir_transcripciones(videos, carpeta, salida_dir / "transcripciones.txt")
+        _actualizar(sb, eid, {"detalle_estado": f"Editando {len(videos)} videos"})
+    pedido = armar_pedido(encargo, instruccion, material_dir, salida_dir, musica_evitar, transcripciones)
     pedido_path = salida_dir / "pedido.json"
     pedido_path.write_text(json.dumps(pedido, ensure_ascii=False, indent=1), encoding="utf-8")
-    if va_por_corte_horizontal(encargo):
+    if horizontal:
         _log(f"  corte horizontal en La Herramienta ({len(videos)} videos)")
         import corte_horizontal
         corte_horizontal.armar(pedido)

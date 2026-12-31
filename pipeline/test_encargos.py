@@ -115,7 +115,26 @@ def test_pedido():
     p2 = encargos.armar_pedido(fila(version=2, comentario_revision="sacar el bus"), "Previa", m, s)
     assert p2["cambios_pedidos"] == "sacar el bus"
     assert set(p2) == set(encargos.CONTRATO_AGENCIA["pedido"])
-    print("OK (c) pedido a la Agencia")
+    assert p2["musica_evitar"] == [] and p2["transcripciones"] is None
+    p3 = encargos.armar_pedido(fila(version=1), "Previa", m, s, ["atlasaudio_gym_606259"])
+    assert p3["musica_evitar"] == ["atlasaudio_gym_606259"]
+
+    class SBMusicas:
+        def table(self, _):
+            return self
+        def __getattr__(self, _):
+            return lambda *a, **k: self
+        @property
+        def not_(self):
+            return self
+        def execute(self):
+            return type("R", (), {"data": [{"informe": {"musica": "gym"}}, {"informe": {"musica": "gym"}},
+                                           {"informe": {}}, {"informe": {"musica": "warm"}}]})()
+    assert encargos.musicas_recientes(SBMusicas()) == ["gym", "warm"]
+    import enderezar
+    assert enderezar.limpiar([{"archivo": "a.mp4", "grados": 270}, {"archivo": "x.mp4", "grados": 90},
+                              {"archivo": "b.mp4", "grados": 45}], {"a.mp4", "b.mp4"}) == {"a.mp4": 270}
+    print("OK (c) pedido a la Agencia (música sin repetir, giros)")
 
 
 def test_resultado():
