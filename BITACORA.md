@@ -348,3 +348,11 @@
 ## 31/12/2026 — Corte horizontal v2 en producción + documental de René
 - `corte_horizontal.py`: imágenes de apoyo encima mientras la voz sigue (J/L-cuts, campo `cubrir`), sonido «ambiente» al 35 %, giro de videos grabados de lado (`girar`), sin logo si la instrucción lo pide y la duración pedida como techo, no como meta. La instrucción admite hasta 12.000 letras en la app y en `crear-encargo` (antes 2.000 y cortaba sin avisar). Con OK de Seba: a6ed044 en main (`origin` y `privado`), app desplegada, `crear-encargo` redesplegada y producción con `pull --ff-only`. `test_encargos.py` OK.
 - Encargo de René `2e18b624` (Rapa Nui y Pepe Rojas): v2 armada con el prompt completo (5:01, 24 tramos, 14 apoyos, ~US$0,72), subida como «pendiente», YouTube no listado `nqz9n0iTiNQ`. El reel vertical de 90 s con música y nombres en pantalla que René pidió sobre la v1 quedó como encargo nuevo `8c5fe561` («nuevo»; lo arma «Activar»).
+
+## 31/12/2026 (tarde) — Encargos verticales: enderezar, música variada, entrevistas; prompt plegable
+- Pedido de Seba sobre el reel de René (`8c5fe561` v1, 59 s): «versión lista para publicar», que se escuchen las entrevistas, mejor música (y no la misma canción siempre), Pepe derecho, y el prompt plegado en la app.
+- `pipeline/enderezar.py` (nuevo): antes de llamar a la Agencia, Claude mira 4 cuadros de cada video y dice cuáles vienen de lado; esos se recodifican derechos en `encargos\<id8>\material-derecho\` (los demás, enlace duro). Nunca frena. Probado con René: gira `20260617_195402` (Pepe) 270° y `20260420_152338` 90°, lo mismo que vio el corte horizontal.
+- `encargos.py`: el pedido a la Agencia lleva `musica_evitar` (las pistas de los últimos 30 encargos del programa) y `transcripciones` (Whisper por video, guardado en `encargos\<id8>\transcripciones\`).
+- Agencia `tools/audiovisual/encargo_externo.py` (commit 3b35a3c en su master): si el pedido no fija música, el armador elige del menú del catálogo por ánimo y sin repetir; revisor y armador usan las transcripciones; el editor bloquea logo o texto sobre caras, imagen acostada y entrevistas que no se escuchan.
+- App: el prompt de cada encargo queda plegado bajo «Prompt» con flecha (c0fe4f5, en la rama; falta pasarlo a main).
+- Reel v2 de René corrido desde el worktree de desarrollo (la fila se tomó a mano en «descargando», así «Activar» no la toma).
